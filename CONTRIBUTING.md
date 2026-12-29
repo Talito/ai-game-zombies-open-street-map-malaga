@@ -1,0 +1,43 @@
+# Contributing
+
+Maintained by [Talito](https://github.com/Talito). Issues and pull requests are welcome.
+
+## Run it locally
+
+There is nothing to install and no build step. Serve the repository root with any web server:
+
+```bash
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+Edit `game.js` or `index.html` and reload the page. For a quick syntax check, run `node --check game.js` (Node 22 or newer).
+
+The browser console has a debug object, `MZ`. For example, `MZ.tp('Larios')` moves you to a street by name, `MZ.startWave()` starts a wave, and `MZ.people` and `MZ.zombies` list who is around.
+
+## Where things are
+
+- `game.js`: the whole game, one ES module.
+- `index.html`: the page, the on-screen display and the start screen.
+- `world.json` and `tiles/`: the map. `people/` and `models/`: characters, objects, textures and motion.
+- `tools/`: the scripts that made the data. They have paths from the original machine in them, so expect to edit those first.
+
+## Pull requests
+
+1. Fork the repository and make a branch.
+2. Make your change and play it.
+3. Open a pull request against `main` and fill in the template.
+
+What we look for:
+
+- One change per PR, with a before/after screenshot or short clip when it changes how the game looks.
+- It works at desktop and phone size. Phones run a smaller crowd and fewer effects, so check that new models or effects don't slow them down.
+- No new network calls: the game only loads its own files. Nothing phones home.
+- New models, textures, sounds or data need a row in [CREDITS.md](CREDITS.md) with their source and licence. The licence must allow redistributing the files, so no Mixamo or Ready Player Me characters.
+- No real brands, logos, copyrighted characters or likenesses of real people. Cars, shops and bars are generic or invented.
+
+There are no automated tests yet, so say in the PR what you tried.
+
+## Licence
+
+By opening a pull request you agree that your contribution is under the [Apache License 2.0](LICENSE), like the rest of the project's own code. Third-party material keeps its own licence.

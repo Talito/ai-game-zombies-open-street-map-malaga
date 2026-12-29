@@ -118,6 +118,10 @@ These scripts are kept as a record of how the assets were made. They were writte
 - Building heights are estimates. There is no terrain; the city is flat.
 - Sound is synthesised in the browser.
 
+## Contributing
+
+Pull requests and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the game, what to check and what goes in a pull request.
+
 ## Licence
 
 The game's own code and the assets made for it are under the [Apache License 2.0](LICENSE). You can use, change and redistribute them, including commercially. If you redistribute them or something built from them, you must keep the copyright notices and include the contents of [NOTICE](NOTICE), which credits this repository:
