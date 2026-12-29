@@ -1,0 +1,6 @@
+{
+  "name": "malaga-z-vendor",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": { "esbuild": "^0.28.2", "three": "^0.170.0" }
+}
