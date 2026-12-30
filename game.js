@@ -2,6 +2,8 @@ import {THREE,GLTFLoader,EffectComposer,RenderPass,UnrealBloomPass,ShaderPass,Ou
 
 const $=id=>document.getElementById(id);
 const TOUCH=matchMedia('(pointer:coarse)').matches;
+const cfg={sens:1,inv:false,q:'auto'};try{Object.assign(cfg,JSON.parse(localStorage.getItem('malagaz_cfg')||'{}'))}catch(e){}   // look speed, invert, picture quality: remembered between visits
+const DEBUG=/[?&]debug\b/.test(location.search);
 const rnd=(a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -134,7 +136,7 @@ class Grid{
 
 /* ================= renderer, night sky, post-processing ================= */
 const canvas=$('c');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:TOUCH,powerPreference:'high-performance'});
+const renderer=new THREE.WebGLRenderer({canvas,antialias:TOUCH,powerPreference:'high-performance'});renderer.debug.checkShaderErrors=DEBUG;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();const FOGC=new THREE.Color().setRGB(.02,.029,.05);scene.fog=new THREE.Fog(FOGC,22,TOUCH?150:200);scene.background=FOGC;
@@ -175,7 +177,22 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(500,32,16),skyMat);sky.frustum
 {const pm=new THREE.PMREMGenerator(renderer),es=new THREE.Scene();es.add(new THREE.Mesh(new THREE.SphereGeometry(50,24,12),skyMat));skyMat.uniforms.uEnv.value=1;scene.environment=pm.fromScene(es,0,.1,100).texture;skyMat.uniforms.uEnv.value=0;scene.environmentIntensity=1}
 
 const canHDR=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
-let quality=!canHDR?0:2,PR=Math.min(devicePixelRatio||1,TOUCH?1.25:1.5);
+// Picture quality is a ladder of levels. A step changes only render-target sizes, which passes run and how much is drawn; nothing that
+// would make a shader rebuild. That lets the game move along the ladder while you play without stalling.
+const POST=canHDR,DPR=devicePixelRatio||1;
+const QL=[   // pr pixel ratio · aa MSAA · refl wet-ground reflections · ao contact shadows · bloom · sh sun shadow map, redrawn every se frames · det small things cast shadows · close-up people: hiSh shadows, hiR radius, hiN how many · far crowd distance · sf everybody inside this radius is simulated every frame, the rest every other frame · bl bloom buffer scale
+  {pr:.7,  aa:0,refl:0,ao:0,bloom:0,bl:.5,sh:1024,se:3,det:0,hiSh:0,hiR:7, hiN:6,  far:110,sf:30},
+  {pr:.85, aa:0,refl:0,ao:0,bloom:0,bl:.5,sh:1024,se:2,det:0,hiSh:0,hiR:9, hiN:10, far:150,sf:40},
+  {pr:1,   aa:0,refl:0,ao:0,bloom:1,bl:.5,sh:2048,se:1,det:0,hiSh:1,hiR:11,hiN:14, far:1e3,sf:60},
+  {pr:1.25,aa:0,refl:0,ao:0,bloom:1,bl:.5,sh:2048,se:1,det:1,hiSh:1,hiR:13,hiN:22, far:1e3,sf:60},
+  {pr:1.5, aa:0,refl:0,ao:1,bloom:1,bl:1, sh:2048,se:1,det:1,hiSh:1,hiR:20,hiN:60, far:1e3,sf:90},
+  {pr:1.5, aa:4,refl:1,ao:1,bloom:1,bl:1, sh:2048,se:1,det:1,hiSh:1,hiR:20,hiN:1e3,far:1e3,sf:1e4}];
+const QMAX=TOUCH?3:QL.length-1,QMAN={low:1,med:TOUCH?2:3,high:QMAX};
+if(TOUCH)for(const q of QL){q.pr=Math.min(q.pr,1.25);q.aa=q.refl=q.ao=0;q.sh=1024;q.det=1;q.hiSh=1;q.hiR=Math.min(q.hiR,11);q.hiN=1e3;q.far=Math.min(q.far,130);q.sf=1e4;q.bl=1}   // phones keep the settings they were tuned with
+const GPU=(()=>{try{const g=renderer.getContext(),e=g.getExtension('WEBGL_debug_renderer_info');return e?String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)):''}catch(e){return''}})();
+// where to start: a fixed choice from the menu, else the level the last visit settled on, else a guess from the graphics card (the governor corrects it within seconds)
+const qStart=()=>QMAN[cfg.q]!==undefined?QMAN[cfg.q]:clamp(cfg.ql>=0?cfg.ql|0:TOUCH||/NVIDIA|GeForce|RTX|Quadro|Radeon (RX|Pro)|Arc\(TM\)|Apple M\d+ (Pro|Max|Ultra)/i.test(GPU)?QMAX:3,0,QMAX);
+let QN=QMAX,Q=QL[QN],PR=Math.min(DPR,Q.pr),shTick=0,hrK=1;
 const RHIDE=[],RU={tex:{value:new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1)},res:{value:new THREE.Vector2(1,1)},k:{value:0}};RU.tex.value.needsUpdate=true;
 const reflRT=TOUCH?null:new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType});
 function renderRefl(){if(!reflRT)return;const hid=[];for(const m of RHIDE)if(m.visible){m.visible=false;hid.push(m)}for(const r of rigs)if(r.lo.m.visible){r.lo.m.visible=false;hid.push(r.lo.m)}if(shadowM&&shadowM.visible){shadowM.visible=false;hid.push(shadowM)}
@@ -211,8 +228,25 @@ const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uT:{value:0},uPx:{va
       gl_FragColor=vec4(col,1.);}`});
 composer.addPass(grade);
 let baseFov=58;
-function resize(){const w=innerWidth,h=innerHeight;renderer.setPixelRatio(PR);renderer.setSize(w,h,false);composer.setPixelRatio(PR);composer.setSize(w,h);RU.res.value.set(1/Math.floor(w*PR),1/Math.floor(h*PR));if(reflRT)reflRT.setSize(Math.floor(w*PR/2),Math.floor(h*PR/2));grade.uniforms.uPx.value.set(1/w,1/h);ao.uniforms.uP.value.set(h/w,1,cam.projectionMatrix.elements[5]*1);cam.aspect=w/h;baseFov=w<h?72:58;cam.fov=baseFov;cam.updateProjectionMatrix()}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setPixelRatio(PR);renderer.setSize(w,h,false);composer.setPixelRatio(PR);composer.setSize(w,h);if(Q.bl<1)bloom.setSize(Math.floor(w*PR*Q.bl),Math.floor(h*PR*Q.bl));RU.res.value.set(1/Math.floor(w*PR),1/Math.floor(h*PR));if(reflRT)reflRT.setSize(Math.floor(w*PR/2),Math.floor(h*PR/2));grade.uniforms.uPx.value.set(1/w,1/h);ao.uniforms.uP.value.set(h/w,1,cam.projectionMatrix.elements[5]*1);cam.aspect=w/h;baseFov=w<h?72:58;cam.fov=baseFov;cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
+function applyLevel(n){
+  QN=clamp(n|0,0,QMAX);Q=QL[QN];PR=Math.min(DPR,Q.pr);
+  if(POST){for(const rt of[composer.renderTarget1,composer.renderTarget2])if(rt.samples!==Q.aa){rt.samples=Q.aa;rt.dispose()}ao.enabled=!!Q.ao;bloom.enabled=!!Q.bloom}
+  if(sun.shadow.mapSize.x!==Q.sh){sun.shadow.mapSize.set(Q.sh,Q.sh);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
+  renderer.shadowMap.autoUpdate=false;shTick=0;   // the shadow map is redrawn on our own schedule (see render)
+  for(const r of rigs)r.hi.m.castShadow=!!Q.hiSh;
+  tune(scene);resize();
+}
+// three.js keeps one depth material for every shadow caster and re-derives its program whenever an instanced caster follows a plain one, so instanced casters get their own.
+// Small things (lamp posts, gas bottles, shopping) only cast shadows on the levels that can afford them.
+const INSTD=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+// Instanced meshes that share one geometry also share its vertex-array object, which three.js then sets up again every time it moves from one of them to the next;
+// each gets a geometry of its own that points at the same buffers. Tile contents never move, so their matrices are worked out once (still).
+const shareGeo=g=>{const c=new THREE.BufferGeometry();c.index=g.index;c.attributes=g.attributes;c.groups=g.groups;c.drawRange=g.drawRange;c.boundingSphere=g.boundingSphere;c.boundingBox=g.boundingBox;return c};
+function tune(root,still){root.traverse(o=>{if(o.userData.sd)o.castShadow=!!Q.det;
+  if(o.isInstancedMesh){if(o.castShadow&&!o.customDepthMaterial&&!(o.material.alphaTest>0))o.customDepthMaterial=INSTD;if(!o.userData.own&&!o.userData.sg){o.geometry=shareGeo(o.geometry);o.userData.sg=1}}
+  if(still){o.updateMatrix();o.matrixAutoUpdate=false}})}
 
 /* ================= lights: a top-down light map carries hundreds of street lights at no per-light cost ================= */
 const LM={S:TOUCH?320:448,N:TOUCH?448:704,x0:0,z0:0,cx:1e9,cz:1e9,dirty:true,job:null,dynT:0,cur:null,back:null,out:null,tex:null};
@@ -256,8 +290,10 @@ function updateLM(time){
 }
 const tempLights=[]; // explosions, burning wrecks
 let matId=0;
-function lit(mat){ // make a material receive the light map (and reflect it where the surface is smooth)
-  const prev=mat.onBeforeCompile,id='lm'+(matId++);
+function lit(mat,key){ // make a material receive the light map (and reflect it where the surface is smooth)
+  // key names the shader variant. Materials with no hook of their own all share one; a material that already has a hook must be given a name
+  // (the same name only where the hook writes the same GLSL), otherwise it gets a program to itself
+  const prev=Object.prototype.hasOwnProperty.call(mat,'onBeforeCompile')?mat.onBeforeCompile:null,id=key?'lm:'+key:prev?'lm'+(matId++):'lm';
   mat.onBeforeCompile=(sh,r)=>{if(prev)prev(sh,r);sh.uniforms.uLM=U.uLM;sh.uniforms.uLMr=U.uLMr;
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLMp;').replace('#include <project_vertex>','{vec4 lw=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nlw=instanceMatrix*lw;\n#endif\nvLMp=(modelMatrix*lw).xyz;}\n#include <project_vertex>');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uLM;uniform vec4 uLMr;varying vec3 vLMp;')
@@ -338,10 +374,17 @@ function applyWet(mat){
 }
 
 /* ================= geometry helpers ================= */
+// Merges many placed parts into one set of vertex arrays. A tile's street furniture is tens of thousands of parts made from a few dozen shapes, so the
+// un-indexed copy of each shape is kept, the size is counted first and the vertices are written straight into typed arrays.
+const NIX=new WeakMap();
 function mergeGeo(parts){
-  const pos=[],nor=[],col=[];const v=new THREE.Vector3(),nm=new THREE.Matrix3();
-  for(const [g0,m,c] of parts){const g=g0.index?g0.toNonIndexed():g0;const p=g.attributes.position,n=g.attributes.normal;nm.getNormalMatrix(m);
-    for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(m);pos.push(v.x,v.y,v.z);v.fromBufferAttribute(n,i).applyMatrix3(nm).normalize();nor.push(v.x,v.y,v.z);col.push(c[0],c[1],c[2])}}
+  const gs=new Array(parts.length),nm=new THREE.Matrix3();let n=0;
+  for(let k=0;k<parts.length;k++){const g0=parts[k][0];let g=g0;if(g0.index){g=NIX.get(g0);if(!g){g=g0.toNonIndexed();NIX.set(g0,g)}}gs[k]=g;n+=g.attributes.position.count}
+  const pos=new Float32Array(n*3),nor=new Float32Array(n*3),col=new Float32Array(n*3);let o=0;
+  for(let k=0;k<parts.length;k++){const m=parts[k][1],c=parts[k][2],P=gs[k].attributes.position.array,N=gs[k].attributes.normal.array,e=m.elements,q=nm.getNormalMatrix(m).elements,c0=c[0],c1=c[1],c2=c[2];
+    for(let j=0,J=gs[k].attributes.position.count*3;j<J;j+=3,o+=3){const x=P[j],y=P[j+1],z=P[j+2],a=N[j],b=N[j+1],d=N[j+2],w=1/(e[3]*x+e[7]*y+e[11]*z+e[15]);
+      pos[o]=(e[0]*x+e[4]*y+e[8]*z+e[12])*w;pos[o+1]=(e[1]*x+e[5]*y+e[9]*z+e[13])*w;pos[o+2]=(e[2]*x+e[6]*y+e[10]*z+e[14])*w;
+      const nx=q[0]*a+q[3]*b+q[6]*d,ny=q[1]*a+q[4]*b+q[7]*d,nz=q[2]*a+q[5]*b+q[8]*d,l=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);nor[o]=nx*l;nor[o+1]=ny*l;nor[o+2]=nz*l;col[o]=c0;col[o+1]=c1;col[o+2]=c2}}
   return{pos,nor,col};
 }
 const toGeo=o=>{for(let i=0;i<o.pos.length;i++)if(o.pos[i]!==o.pos[i])o.pos[i]=0;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(o.pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(o.nor,3));g.setAttribute('color',new THREE.Float32BufferAttribute(o.col,3));return g};
@@ -363,7 +406,7 @@ function gbar(o,a,b,w,c){const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],L=Math.hyp
 /* ---------- materials ---------- */
 const wallPal=['#e9dfc8','#dfcfa9','#eee9dd','#dcbb80','#cf9f74','#e6d1b1','#cfd3cc','#dfb690','#d9c57c','#c9958e','#e8dfcc','#bba888'].map(hex);
 const roofT=hex('#9a4e35'),roofF=hex('#8f897e');
-let bMat,detailMat,railMat,carMat,furnMat,groundMat,asphMat,pedMat,flatMat,waterMat,lampPostMat,lampBulbMat,coneMat,frondMat,trunkMat,glowMat,neonMat,emMat;
+let bMat,detailMat,railMat,carMat,furnMat,groundMat,asphMat,pedMat,flatMat,waterMat,lampPostMat,lampBulbMat,coneMat,frondMat,trunkMat,furnMatI,furnMatG,flatMatI,glowMat,neonMat,emMat;
 function buildMaterials(){
   bMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,metalness:0,normalMap:TX.plasterN,normalScale:new THREE.Vector2(.55,.55)});
   bMat.onBeforeCompile=sh=>{
@@ -434,18 +477,20 @@ function buildMaterials(){
       .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.02,.025,.03),zGlass*.5);')
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,zGlass));')
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=zLit;');
-  };lit(bMat);
+  };lit(bMat,'bld');
   detailMat=lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85,side:THREE.DoubleSide}));
   railMat=lit(new THREE.MeshStandardMaterial({map:TX.rail,alphaTest:.45,side:THREE.DoubleSide,roughness:.6,metalness:.5}));
   furnMat=lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.6,metalness:.1}));
   carMat=lit(new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.28,metalness:.55,envMapIntensity:1.3}));
-  groundMat=lit(applyWet(new THREE.MeshStandardMaterial({map:TX.pav,normalMap:TX.pavN,normalScale:new THREE.Vector2(1.2,1.2),roughness:.86})));
-  asphMat=lit(applyWet(new THREE.MeshStandardMaterial({map:TX.asph,normalMap:TX.asphN,roughness:.9,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})));
-  pedMat=lit(applyWet(new THREE.MeshStandardMaterial({map:TX.ped,normalMap:TX.pedN,roughness:.38,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})));
+  groundMat=lit(applyWet(new THREE.MeshStandardMaterial({map:TX.pav,normalMap:TX.pavN,normalScale:new THREE.Vector2(1.2,1.2),roughness:.86})),'wet');
+  asphMat=lit(applyWet(new THREE.MeshStandardMaterial({map:TX.asph,normalMap:TX.asphN,roughness:.9,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),'wet');
+  pedMat=lit(applyWet(new THREE.MeshStandardMaterial({map:TX.ped,normalMap:TX.pedN,roughness:.38,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),'wet');
   flatMat=lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));
   waterMat=lit(new THREE.MeshStandardMaterial({color:0x0d3a4d,roughness:.08,metalness:.0,normalMap:TX.waterN,normalScale:new THREE.Vector2(.7,.7),envMapIntensity:1.6,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:THREE.DoubleSide}));
+  // three.js re-derives a material's program every time it goes from an instanced mesh to a plain one (or to one with per-instance colours), so each kind of use has its own copy: same shader, same program
+  const twin=m=>{const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.customProgramCacheKey=m.customProgramCacheKey;return c};furnMatI=twin(furnMat);furnMatG=twin(furnMat);flatMatI=twin(flatMat);
   lampPostMat=lit(new THREE.MeshStandardMaterial({color:0x15181b,roughness:.5,metalness:.7}));lampBulbMat=new THREE.MeshBasicMaterial({color:new THREE.Color(2.6,1.6,.65)});
-  coneMat=new THREE.MeshBasicMaterial({color:new THREE.Color(1,.62,.28),transparent:true,opacity:.014,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide});
+  coneMat=new THREE.MeshBasicMaterial({color:new THREE.Color(1,.62,.28),transparent:true,opacity:.014,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true});
   frondMat=lit(new THREE.MeshStandardMaterial({map:TX.frond,alphaTest:.4,side:THREE.DoubleSide,roughness:.9}));trunkMat=lit(new THREE.MeshStandardMaterial({color:0x4d3c2b,roughness:1}));
   glowMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
   // the Christmas lights and bulb strings shimmer, each stretch on its own rhythm, with the odd bright sparkle
@@ -642,7 +687,7 @@ function buildStatic(){
     const rail=(r,y,n)=>{for(let k=0;k<n;k++){const a=k/n*6.2832,am=(k+.5)/n*6.2832,L=2*r*Math.sin(3.1416/n)+.03;D.push([UBOX,TM(Math.cos(a)*r,y+.5,Math.sin(a)*r,0,.045,1,.045),irn]);for(const h of[.3,.62,1])D.push([UBOX,TM(Math.cos(am)*r*Math.cos(3.1416/n),y+h,Math.sin(am)*r*Math.cos(3.1416/n),-(am+1.5708),L,.035,.035),irn])}};
     rail(3.86,21.76,28);rail(2.9,24.36,22);rail(2.22,28.56,18);
     // lantern: lit glass, glazing bars, zinc dome, ball and vane
-    add(new THREE.CylinderGeometry(1.5,1.5,1.95,24,1,true),new THREE.MeshStandardMaterial({color:0xfff0c4,emissive:0xffd68a,emissiveIntensity:.55,transparent:true,opacity:.3,roughness:.1,side:THREE.DoubleSide,depthWrite:false}),0,29.93,0);
+    add(new THREE.CylinderGeometry(1.5,1.5,1.95,24,1,true),new THREE.MeshStandardMaterial({color:0xfff0c4,emissive:0xffd68a,emissiveIntensity:.55,transparent:true,opacity:.3,roughness:.1,side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true}),0,29.93,0);
     for(let k=0;k<12;k++){const a=k/12*6.2832;D.push([UBOX,TM(Math.cos(a)*1.51,29.93,Math.sin(a)*1.51,-a,.05,1.95,.05),irn])}
     add(new THREE.CylinderGeometry(.5,.5,1.25,14),new THREE.MeshBasicMaterial({color:new THREE.Color(2.6,2.3,1.6),fog:false}),0,29.9,0);
     lathe([[1.5,30.88],[1.74,30.92],[1.66,31.02],[1.5,31.02]],zinc,24);const dome=add(new THREE.SphereGeometry(1.6,24,10,0,6.2832,0,1.5708),zinc,0,31,0);dome.scale.y=.78;
@@ -650,7 +695,7 @@ function buildStatic(){
     const dm=new THREE.Mesh(toGeo(mergeGeo(D)),lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.7,metalness:.1})));dm.castShadow=true;G.add(dm);G.add(new THREE.Mesh(toGeo(mergeGeo(GL)),glassM));
     // the turning light: three flashes and one, as the real group goes
     farolaG=new THREE.Group();farolaG.position.set(0,29.9,0);G.add(farolaG);const bg=new THREE.ConeGeometry(7,260,14,1,true);bg.rotateX(1.5708);bg.translate(0,0,-130);
-    const bm=new THREE.MeshBasicMaterial({color:0xfff0c8,transparent:true,opacity:.035,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false});
+    const bm=new THREE.MeshBasicMaterial({color:0xfff0c8,transparent:true,opacity:.035,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,fog:false});
     for(const a of[0,.6,1.2,3.6]){const m=new THREE.Mesh(bg,bm);m.rotation.y=a;m.renderOrder=4;farolaG.add(m)}}
   {// The harbour: big motor yachts moored stern-to along Muelle Uno and alongside Muelle Dos, and a cruise ship on the Levante breakwater past the lighthouse
     const G={pos:[],nor:[],col:[]},GW={pos:[],nor:[],col:[]};
@@ -774,17 +819,22 @@ function muelleList(){if(MU)return MU;MU=[];const E0=[202,149],E1=[-11,572],len=
     for(const [f,d,m2] of[[.25,27,40],[.75,27,40],[.5,18.5,30]]){const q=Pt(s+L*f,d),w=Pt(s+L*f,34);MU.push({k:tkey(q[0],q[1]),t:[NM[n++%NM.length],q[0],q[1],w[0],w[1],-ex,-ez,m2]})}
     s+=L+8;k++}
   return MU}
+// Building a tile is 100-300 ms of work. While you play it is done a few milliseconds per frame, one tile at a time, so walking into a new
+// part of town does not stall the game; while a loading screen is up it runs straight through.
+let tileQ=Promise.resolve();
+const runBuild=(it,t)=>new Promise((res,rej)=>{const go=()=>{try{const t0=performance.now(),ms=tileDist(t)<scene.fog.far+35?14:4;   // about to come into view: hurry
+  for(let r=it.next();!r.done;r=it.next())if(state==='play'&&(r.value===1||performance.now()-t0>ms)){requestAnimationFrame(go);return}res()}catch(e){rej(e)}};go()});   // a yield of 1 means: carry on next frame, whatever time is left
 function loadTile(t){
   const p=TILESET.has(t.k)?fetch('tiles/t'+t.k+'.json').then(r=>r.json()):Promise.resolve({b:[],t:[]});
-  return p.then(data=>{if(t.state!=='loading')return;
+  return p.then(data=>tileQ=tileQ.then(async()=>{if(t.state!=='loading')return;
     for(const m of muelleList())if(m.k===t.k){if(m.b)data.b.push(m.b);else data.t.push(m.t)}
     if(!t.collided){registerBuildings(data.b);t.collided=true;drawMiniTile(data)}
-    buildTile(t,data);t.state='ready';tilesDirty=true;LM.dirty=true;populateTile(t,data);t.first=false;
-  }).catch(e=>{t.state='idle';console.error('tile',t.k,e&&e.stack||e)});
+    await runBuild(buildTile(t,data),t);t.state='ready';tilesDirty=true;LM.dirty=true;populateTile(t,data);t.first=false;
+  }).catch(e=>{t.state='idle';console.error('tile',t.k,e&&e.stack||e)}));
 }
 function unloadTile(t){
   t.state='idle';tilesDirty=true;LM.dirty=true;
-  if(t.group){scene.remove(t.group);t.group.traverse(o=>{if(o.geometry&&o.userData.own)o.geometry.dispose();if(o.material&&o.material.map&&o.userData.ownMat){o.material.map.dispose();o.material.dispose()}});t.group=null}
+  if(t.group){scene.remove(t.group);t.group.traverse(o=>{if(o.geometry&&o.userData.own)o.geometry.dispose();else if(o.userData.sg){o.geometry.attributes={};o.geometry.index=null;o.geometry.dispose()}if(o.isInstancedMesh)o.dispose();if(o.material&&o.material.map&&o.userData.ownMat){o.material.map.dispose();o.material.dispose()}});t.group=null}
   if(t.props){for(const p of t.props)p.gone=true;t.props=null}t.lights=null;t.dyn=null;t.em=null;t.tl=null;t.carMesh=null;t.fires=null;t.poles=null;t.flk=null;t.flkM=null;t.ix=null;t.seats=null;t.cars=null;
   {const c0=Math.max(0,Math.floor((-HX+t.i*TS+OX)/CS)-1),c1=Math.min(GW-1,Math.floor((-HX+(t.i+1)*TS+OX)/CS)+1),r0=Math.max(0,Math.floor((-HZ+t.j*TS+OZ)/CS)-1),r1=Math.min(GH-1,Math.floor((-HZ+(t.j+1)*TS+OZ)/CS)+1);
    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){const a=pgrid[r*GW+c];if(a)pgrid[r*GW+c]=a.filter(p=>!p.gone)}}
@@ -794,7 +844,7 @@ function unloadTile(t){
   for(let i=people.length-1;i>=0;i--){const q=people[i];if(q.state!=='follow'&&inT(q))rmPerson(i)}
 }
 const BALP=TOUCH?.22:.42;
-function buildTile(t,data){
+function* buildTile(t,data){   // a generator: each yield is a point where the work can pause until the next frame
   const g=new THREE.Group();t.group=g;t.props=[];t.lights=[];t.dyn=[];t.fires=[];t.poles=[];t.flk=[];t.ix=[];t.seats=[];t.cars=[];
   const LT=(x,z,r,c,o)=>{const L=Object.assign({x,z,r,c,stamp:-1,fan:null,ph:hash(x*1.3+z*2.7)},o||{});(L.dyn?t.dyn:t.lights).push(L);return L};
   const G={pos:[],nor:[],col:[]},NS={p:[],u:[],n:[]},FP=[]; // emissive bits, neon signs, furniture parts
@@ -803,7 +853,7 @@ function buildTile(t,data){
   if(data.b.length){
     const T={p:[],n:[],c:[],w:[],u:[]},D={pos:[],nor:[],col:[]},RL={p:[],n:[],u:[]};
     const rquad=(a,b,y0,y1,nx,nz)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])/1.3;RL.p.push(a[0],y0,a[1],b[0],y0,b[1],b[0],y1,b[1],a[0],y0,a[1],b[0],y1,b[1],a[0],y1,a[1]);RL.u.push(0,0,L,0,L,1,0,0,L,1,0,1);for(let q=0;q<6;q++)RL.n.push(nx,0,nz)};
-    for(const b of data.b){
+    for(const b of data.b){yield;
       if((b[0]===365||b[0]===35)&&b[3]<-90&&b[3]>-150&&b[4]<-210&&b[4]>-285)continue;
       if(b[0]===848&&Math.abs(b[3]-90.3)<3&&Math.abs(b[4]-542.9)<3)continue;
       const id=b[0],h=b[1],k=(b.length-3)/2,bs=id%64;let area=0;const con=[];
@@ -845,7 +895,7 @@ function buildTile(t,data){
       for(const f of THREE.ShapeUtils.triangulateShape(con,[])){const A=con[f[0]],Bq=con[f[1]],Cq=con[f[2]],o=((Bq.x-A.x)*(Cq.y-A.y)-(Bq.y-A.y)*(Cq.x-A.x))>0?[f[0],f[2],f[1]]:f;
         for(const vi of o){T.p.push(con[vi].x,h,con[vi].y);T.n.push(0,1,0);T.c.push(rc[0],rc[1],rc[2]);T.w.push(-1000,0,h,0);T.u.push(con[vi].x/3,con[vi].y/3)}}
     }
-    const geo=new THREE.BufferGeometry();
+    yield;const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(T.p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(T.n,3));
     geo.setAttribute('color',new THREE.Float32BufferAttribute(T.c,3));geo.setAttribute('wuv',new THREE.Float32BufferAttribute(T.w,4));geo.setAttribute('uv',new THREE.Float32BufferAttribute(T.u,2));
     const m=new THREE.Mesh(geo,bMat);m.castShadow=m.receiveShadow=true;m.userData.own=true;g.add(m);
@@ -853,6 +903,7 @@ function buildTile(t,data){
     if(RL.p.length){const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.Float32BufferAttribute(RL.p,3));rg.setAttribute('normal',new THREE.Float32BufferAttribute(RL.n,3));rg.setAttribute('uv',new THREE.Float32BufferAttribute(RL.u,2));
       const rm=new THREE.Mesh(rg,railMat);rm.userData.own=true;g.add(rm)}
   }
+  yield;
   // real café terraces: furniture + lit name boards
   if(data.t.length){
     const n=data.t.length,rows=Math.ceil(n/2),cv=document.createElement('canvas');cv.width=1024;cv.height=Math.max(64,rows*64);const cx=cv.getContext('2d');
@@ -888,6 +939,7 @@ function buildTile(t,data){
     const st=new THREE.CanvasTexture(cv);st.anisotropy=8;st.colorSpace=THREE.SRGBColorSpace;const sm=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({map:st,side:THREE.DoubleSide,color:new THREE.Color(1.15,1.15,1.15)}));sm.userData.own=true;sm.userData.ownMat=true;g.add(sm);
   }else t.terr=[];
   const d=new THREE.Object3D(),col=new THREE.Color(),segs=roadByTile.get(t.k)||[],nodes=nodesByTile.get(t.k)||[];
+  yield;
   // cars: parked, abandoned, some with lights still on
   const cars=[],EM=[];
   for(const s of segs){if(s[5]<5.5)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]);if(L<6)continue;const ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;
@@ -905,11 +957,11 @@ function buildTile(t,data){
       else if(h2<.26){for(const c of[[lx+.1,ly,zf-.06],[-lx-.1,ly,zf-.06],[lx+.1,ly+.05,-zf+.06],[-lx-.1,ly+.05,-zf+.06]])em(c,[.14,.1,.1],[6,2.6,.2],'haz',h2);LT(x,z,8,[255,150,30],{dyn:'haz',car,a:.7,ph:h2})}});
     const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(Pp,3));cg.setAttribute('normal',new THREE.Float32BufferAttribute(Nn,3));cg.setAttribute('color',new THREE.Float32BufferAttribute(Cc,3));
     const cm=new THREE.Mesh(cg,carMat);cm.userData.own=true;cm.castShadow=cm.receiveShadow=true;g.add(cm);t.carMesh=cm}
-  const gas=[];
+  yield;const gas=[];
   for(let q=0;q<nodes.length&&gas.length<10;q+=11){const n=nodes[(q*7+3)%nodes.length],e={x:NX[n]+(hash(n)-.5)*5,z:NZ[n]+(hash(n+9)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.4);if(inBuilding(e.x,e.z))continue;gas.push(e)}
-  if(gas.length){const gm=new THREE.InstancedMesh(gasGeo,furnMat,gas.length);
+  if(gas.length){const gm=new THREE.InstancedMesh(gasGeo,furnMatG,gas.length);
     gas.forEach((e,i)=>{d.position.set(e.x,0,e.z);d.rotation.set(0,0,0);d.scale.set(1,1,1);d.updateMatrix();gm.setMatrixAt(i,d.matrix);
-      const b={kind:'gas',x:e.x,z:e.z,r:.24,hit:.42,hp:20,im:gm,idx:i,gone:false,tile:t};b.own=b;addProp(b);t.props.push(b)});gm.castShadow=true;g.add(gm)}
+      const b={kind:'gas',x:e.x,z:e.z,r:.24,hit:.42,hp:20,im:gm,idx:i,gone:false,tile:t};b.own=b;addProp(b);t.props.push(b)});gm.castShadow=true;gm.userData.sd=1;g.add(gm)}
   // street lamps on the nearest wall side, benches and bins, fire drums
   const bench=(x,z,ya)=>{for(const [gq,mm,c] of benchParts)FP.push([gq,TM(x,0,z,ya).multiply(mm),c]);statics(x,z,.6);for(const o of[-.43,.43])t.seats.push({x:x+Math.cos(ya)*o,z:z-Math.sin(ya)*o,yaw:ya,by:null,bench:true})};
   const bin=(x,z)=>{for(const [gq,mm,c] of binParts)FP.push([gq,TM(x,0,z).multiply(mm),c]);statics(x,z,.3);t.ix.push({k:'bin',x,z,done:false});
@@ -926,6 +978,7 @@ function buildTile(t,data){
         C(UBOX,TM(0,.72,0,0,1.0,.5,.62),[.18,.12,.07]);C(UBOX,TM(0,.99,0,0,1.08,.04,.7),[.25,.25,.24]);for(const sx of[-.42,.42]){C(UBOX,TM(sx,.24,.27,0,.05,.48,.05),[.05,.05,.05]);C(UBOX,TM(sx,.24,-.27,0,.05,.48,.05),[.05,.05,.05])}
         C(new THREE.CylinderGeometry(.2,.16,.26,10),TM(-.22,1.14,0),[.04,.04,.04]);C(new THREE.CylinderGeometry(.17,.17,.1,10),TM(.26,1.06,0),[.3,.2,.12]);obox(G,x-Math.cos(ya)*.22,1.275,z+Math.sin(ya)*.22,1,0,0,1,.13,.13,.012,[7,1.8,.25]);
         statics(x,z,.62);LT(x,z,7,[255,140,50],{dyn:'fire'});t.ix.push({k:'stall',x,z,done:false})}}}
+  yield;
   // Street furniture goes where a town hall puts it. Roads: lamp posts on the kerb every 23-27 m, both sides staggered on avenues, one side on narrow streets.
   // Wide pedestrian streets: posts in a line down each side, with benches between them. Old-town lanes too narrow for a post: lanterns bracketed to the walls.
   // A litter bin stands by every third post. Scooters park in rows on the pavement of the bigger roads.
@@ -940,6 +993,7 @@ function buildTile(t,data){
       else if(!ped&&w>=7&&hash(x*3.7+z)<.2&&wl-off>1.6){const n=3+Math.floor(hash(x+z*2)*3),ya=Math.atan2(px,pz);let ok=true;for(let j=0;j<n&&ok;j++)ok=freeAt(x+ux*(1.1+j*.72)+px*.75,z+uz*(1.1+j*.72)+pz*.75,.4);
         if(ok){for(let j=0;j<n;j++){const sx=x+ux*(1.1+j*.72)+px*.75,sz=z+uz*(1.1+j*.72)+pz*.75,hc=hash(sx*9+sz),pc=[[.75,.75,.73],[.03,.03,.03],[.5,.05,.05],[.08,.16,.4],[.65,.5,.08],[.2,.3,.22]][Math.floor(hc*6)];
             for(const [gq,mm,c] of scooterParts)FP.push([gq,TM(sx,0,sz,ya+(hc-.5)*.25,hc<.3?.92:1,1,hc<.3?.9:1).multiply(mm),c[0]===1?pc:c])}statics(x+ux*(1.1+(n-1)*.36)+px*.75,z+uz*(1.1+(n-1)*.36)+pz*.75,.5+n*.18)}}}}
+  yield;
   // cardboard and crates left outside the shops
   for(let q=1;q<nodes.length;q+=5){const i=nodes[q],x=NX[i]+(hash(i*1.7)-.5)*8,z=NZ[i]+(hash(i*2.9)-.5)*8;if(!freeAt(x,z,.5))continue;const h=hash(i*9.1),n=1+Math.floor(h*3);
     for(let k=0;k<n;k++)FP.push([UBOX,TM(x+k*.12,.17+k*.33,z+k*.07,h*6+k*.4,.5-k*.05,.33,.4-k*.04),k%2?[.4,.29,.17]:[.47,.35,.2]])}
@@ -947,7 +1001,8 @@ function buildTile(t,data){
   if(pts.length){const post=new THREE.InstancedMesh(GEO.post,lampPostMat,pts.length),bulb=new THREE.InstancedMesh(GEO.bulb,lampBulbMat,pts.length),cone=new THREE.InstancedMesh(GEO.cone,coneMat,pts.length);
     pts.forEach(([x,z,wm],i)=>{d.rotation.set(0,0,0);d.scale.set(1,1,1);d.position.set(x,0,z);d.updateMatrix();post.setMatrixAt(i,wm?zeroM:d.matrix);d.position.y=wm?3.98:4.26;d.updateMatrix();bulb.setMatrixAt(i,d.matrix);d.position.y=wm?3.92:4.2;d.updateMatrix();cone.setMatrixAt(i,d.matrix);
       const fk=hash(x*7.7+z*3.1)<.08,L=LT(x,z,15,[255,176,92],fk?{a:.85,dyn:'flick'}:{a:.85});t.poles.push({x,z,busy:!!wm,wall:!!wm,h:2.3,fk,ph:L.ph,i,L,y:wm?3.98:4.26,off:false});bulb.setColorAt(i,col.setRGB(1,1,1));cone.setColorAt(i,col);if(fk)t.flk.push({i,ph:L.ph})});t.flkM={bulb,cone};
-    post.castShadow=true;cone.renderOrder=3;g.add(post,bulb,cone)}
+    post.castShadow=true;post.userData.sd=1;cone.renderOrder=3;g.add(post,bulb,cone)}
+  yield;
   // traffic lights
   const tls=tlByTile.get(t.k);
   if(tls&&tls.length){const im=new THREE.InstancedMesh(GEO.sph,emMat,tls.length*3);t.tl={im,list:tls};
@@ -963,6 +1018,7 @@ function buildTile(t,data){
         if(prev){if(lar){gbar(G,prev,p,.06,[3.6,2.6,1.2]);if(i%2===0)gbar(G,p,[x,y-.9,z],.04,[3,2.3,1.2])}else{gbar(G,prev,p,.012,[.05,.05,.05]);obox(G,x,y-.09,z,1,0,0,1,.07,.07,.09,hs<.1?[[7,1,1],[1,6,2],[1,2,8],[7,5,1]][i%4]:[7,5,2.4])}}
         prev=p}
       LT(cx,cz,lar?12:9,lar?[255,205,130]:[255,190,120],{a:lar?.42:.4})}}
+  yield;
   // palms lining the avenues
   const pal=[];
   for(const s of segs){if(s[5]<8)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]),ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;
@@ -971,14 +1027,16 @@ function buildTile(t,data){
     pal.forEach(([x,z,h],i)=>{d.position.set(x,h/2,z);d.scale.set(1,h,1);d.rotation.set(0,0,0);d.updateMatrix();pt.setMatrixAt(i,d.matrix);d.position.y=h;d.scale.set(1,1,1);d.rotation.y=h*3;d.updateMatrix();pf.setMatrixAt(i,d.matrix);statics(x,z,.25)});
     pt.castShadow=pf.castShadow=true;g.add(pt,pf)}
   // litter
-  if(nodes.length){const n=Math.min(TOUCH?110:340,nodes.length*4),pm=new THREE.InstancedMesh(GEO.paper,flatMat,n);
+  if(nodes.length){const n=Math.min(TOUCH?110:340,nodes.length*4),pm=new THREE.InstancedMesh(GEO.paper,flatMatI,n);
     for(let i=0;i<n;i++){const nd=nodes[(i*13)%nodes.length];d.position.set(NX[nd]+(hash(i*1.1+nd)-.5)*9,.12+i*.0004,NZ[nd]+(hash(i*2.3+nd)-.5)*9);d.rotation.set(0,hash(i)*6,0);const s=.18+hash(i*5)*.3;d.scale.set(s,1,s*1.4);d.updateMatrix();pm.setMatrixAt(i,d.matrix);const v=.25+hash(i*9)*.5,fl=hash(i*4.7);if(fl<.1)pm.setColorAt(i,col.setRGB(.5,.08,.06));else if(fl<.17)pm.setColorAt(i,col.setRGB(.55,.42,.08));else if(fl<.22)pm.setColorAt(i,col.setRGB(.1,.2,.4));else pm.setColorAt(i,col.setRGB(v,v*.97,v*.9))}
     g.add(pm)}
-  if(FP.length){const m=new THREE.Mesh(toGeo(mergeGeo(FP)),furnMat);m.castShadow=m.receiveShadow=true;m.userData.own=true;g.add(m)}
-  if(G.pos.length){const m=new THREE.Mesh(toGeo(G),glowMat);m.userData.own=true;g.add(m)}
+  yield;if(FP.length){const m=new THREE.Mesh(toGeo(mergeGeo(FP)),furnMat);m.castShadow=m.receiveShadow=true;m.userData.own=true;g.add(m)}
+  yield;if(G.pos.length){const m=new THREE.Mesh(toGeo(G),glowMat);m.userData.own=true;g.add(m)}
   if(NS.p.length){const ng=new THREE.BufferGeometry();ng.setAttribute('position',new THREE.Float32BufferAttribute(NS.p,3));ng.setAttribute('uv',new THREE.Float32BufferAttribute(NS.u,2));ng.setAttribute('normal',new THREE.Float32BufferAttribute(NS.n,3));const m=new THREE.Mesh(ng,neonMat);m.userData.own=true;g.add(m)}
   if(EM.length){const im=new THREE.InstancedMesh(GEO.em,emMat,EM.length);EM.forEach((e,i)=>{d.position.set(e.p[0],e.p[1],e.p[2]);d.rotation.set(0,e.a,0);d.scale.set(e.sz[0],e.sz[1],e.sz[2]);d.updateMatrix();im.setMatrixAt(i,d.matrix);im.setColorAt(i,col.setRGB(e.c[0],e.c[1],e.c[2]))});g.add(im);t.em={im,list:EM}}
-  scene.add(g);
+  yield;tune(g,true);
+  // shown one mesh per frame: the vertex data of a whole tile is tens of megabytes, and handing it to the graphics card in a single frame is a visible stall
+  const parts=g.children.filter(o=>o.visible);for(const o of parts)o.visible=false;scene.add(g);for(const o of parts){o.visible=true;yield 1}
 }
 const emC=new THREE.Color();
 function updateEmissives(time){ // blinking hazards, beacons, traffic lights
@@ -1012,7 +1070,7 @@ function populateTile(t,data){
 
 /* ================= characters: GPU-skinned and instanced ================= */
 const rigs=[];let CLIP={},player=null;
-const FDET=TOUCH?0:2,HI_MAX=TOUCH?22:70,LO_MAX=ZMAX+PMAX+120,HI_R=TOUCH?11:20;
+const FDET=TOUCH?0:2,HI_MAX=TOUCH?22:70,LO_MAX=ZMAX+PMAX+120;
 const _a=new THREE.Vector3(),_b=new THREE.Vector3(),_q=new THREE.Quaternion(),_wq=new THREE.Quaternion(),_pq=new THREE.Quaternion();
 function turnBoneWorld(bone,q){bone.getWorldQuaternion(_wq);_wq.premultiply(q);bone.parent.getWorldQuaternion(_pq);bone.quaternion.copy(_pq.invert().multiply(_wq));bone.updateMatrixWorld(true)}
 function aimBone(bone,child,dir){_a.setFromMatrixPosition(bone.matrixWorld);_b.setFromMatrixPosition(child.matrixWorld).sub(_a).normalize();_q.setFromUnitVectors(_b,dir);turnBoneWorld(bone,_q)}
@@ -1089,7 +1147,7 @@ const PAL=['#f1cdb4','#e6b99a','#d9a882','#c69368','#b07c52','#8d5a38','#6a4028'
 const SKIN_HEAD=`uniform sampler2D uBones;uniform vec3 uPal[44];uniform vec2 uRig;attribute vec4 iA;attribute vec4 iB;attribute vec3 iC;attribute vec4 iD;attribute vec4 iE;attribute vec3 zFat;uniform float uTint;uniform vec2 uKeep;uniform vec3 uMean[10];uniform vec4 uHeadB;attribute vec4 zIdx;attribute vec4 zWt;attribute float zPt;attribute float zSh;attribute vec3 zAlt;varying vec3 vRest;varying vec2 vZ;mat4 zs;vec3 zp;
   mat4 zbm(float b,float r){int x=int(b)*4;int y=int(r);return mat4(texelFetch(uBones,ivec2(x,y),0),texelFetch(uBones,ivec2(x+1,y),0),texelFetch(uBones,ivec2(x+2,y),0),texelFetch(uBones,ivec2(x+3,y),0));}
   mat4 zskA(float r){return zWt.x*zbm(zIdx.x,r)+zWt.y*zbm(zIdx.y,r)+zWt.z*zbm(zIdx.z,r)+zWt.w*zbm(zIdx.w,r);}
-  mat4 zSkin(){float r=floor(iB.x);float f=iB.x-r;mat4 m=zskA(r)*(1.-f)+zskA(r+1.)*f;if(iE.y>.004)m=m*(1.-iE.y)+zskA(floor(iE.x))*iE.y;return m;}
+  mat4 zSkin(){float r=floor(iB.x);float f=iB.x-r;mat4 m=zskA(r);if(f>.002)m=m*(1.-f)+zskA(r+1.)*f;if(iE.y>.004)m=m*(1.-iE.y)+zskA(floor(iE.x))*iE.y;return m;}
   vec3 zHd(vec3 v,float w1){float hw=clamp(fract(zPt)/.9,0.,1.);if(hw<.02||abs(iE.w)<.01)return v;mat4 hm=zbm(uHeadB.x,floor(iB.x));vec3 piv=(hm*vec4(uHeadB.yzw,1.)).xyz*w1,ax=normalize((hm*vec4(0.,1.,0.,0.)).xyz);
     float a=iE.w*hw,c=cos(a),s=sin(a);vec3 d=v-piv;return piv+d*c+cross(ax,d)*s+ax*dot(ax,d)*(1.-c);}
   vec3 zPos(){int pp=int(floor(zPt+.01));float fl=iD.y;vec3 fat=zFat*(uRig.y!=0.&&uTint>.5?iC.y:0.);bool alt=(pp==8&&mod(fl,2.)<1.)||(pp==9&&mod(floor(fl/2.),2.)<1.)||(pp==1&&mod(floor(fl/4.),2.)>=1.);return (alt?zAlt:position)+fat;}
@@ -1110,20 +1168,21 @@ const BLOOD=`if(vZ.x>.01){vec3 rp=vRest;float sd=vZ.y*40.;float n=zN3(rp*11.+sd)
     float m=max(max(mouth*1.3,chest*.95),hands*.85);float b=max(smoothstep(.5,.62,n+m*.6-.29),smoothstep(.66,.72,n2)*smoothstep(.3,.55,n));
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.004,.003)*(.45+n),b*vZ.x);}`;
 const MEAN1=Array.from({length:10},()=>new THREE.Vector3(1,1,1));
+const flat3=a=>{const f=new Float32Array(a.length*3);a.forEach((v,i)=>v.toArray(f,i*3));return f},PALF=flat3(PAL);   // the shader gets these as plain number arrays: arrays of colour objects are flattened again on every draw
 function partMeans(o){const s=Array.from({length:10},()=>[0,0,0,0]);for(let i=0;i<o.pt.length;i++){const p=o.pt[i]|0,a=s[p];a[0]+=Math.pow(o.col[i*3]/255,2.2);a[1]+=Math.pow(o.col[i*3+1]/255,2.2);a[2]+=Math.pow(o.col[i*3+2]/255,2.2);a[3]++}
   return s.map(a=>new THREE.Vector3(Math.max(.03,a[0]/(a[3]||1)),Math.max(.03,a[1]/(a[3]||1)),Math.max(.03,a[2]/(a[3]||1))))}
 function headInfo(skel){const i=skel.bones.findIndex(b=>/^(mixamorig:?)?Head$/.test(b.name)),hb=skel.bones[i],set=new Set();skel.bones.forEach((b,k)=>{for(let p=b;p;p=p.parent)if(p===hb){set.add(k);break}});
   const p=new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(skel.boneInverses[i]).invert());return{u:{value:new THREE.Vector4(i,p.x,p.y,p.z)},set}}
 const ZERO2=new THREE.Vector2(0,0);
 function makeRig(boneTex,hi,lo,matOpts,tintMode,headY,front,head,means,keep){
-  const mat=new THREE.MeshStandardMaterial(Object.assign({vertexColors:true,roughness:.8,metalness:0},matOpts)),uRig={value:new THREE.Vector2(headY,front)},uPal={value:PAL};
-  mat.onBeforeCompile=sh=>{sh.uniforms.uBones={value:boneTex};sh.uniforms.uPal=uPal;sh.uniforms.uRig=uRig;sh.uniforms.uHeadB=head.u;sh.uniforms.uTint={value:tintMode?1:0};sh.uniforms.uKeep={value:keep||ZERO2};sh.uniforms.uMean={value:means||MEAN1};sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\n'+SKIN_HEAD)
+  const mat=new THREE.MeshStandardMaterial(Object.assign({vertexColors:true,roughness:.8,metalness:0},matOpts)),uRig={value:new THREE.Vector2(headY,front)},uPal={value:PALF},uMean={value:flat3(means||MEAN1)};
+  mat.onBeforeCompile=sh=>{sh.uniforms.uBones={value:boneTex};sh.uniforms.uPal=uPal;sh.uniforms.uRig=uRig;sh.uniforms.uHeadB=head.u;sh.uniforms.uTint={value:tintMode?1:0};sh.uniforms.uKeep={value:keep||ZERO2};sh.uniforms.uMean=uMean;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\n'+SKIN_HEAD)
     .replace('#include <beginnormal_vertex>','vec3 objectNormal=zPlace(zHd(mat3(zs)*normal,0.));').replace('#include <begin_vertex>',SKIN_PLACE)
     .replace('#include <color_vertex>','#include <color_vertex>\nzs=zSkin();zp=zPos();vRest=vec3(position.xy,position.z*uRig.y);vZ=vec2(iD.z,fract(iB.z*3.71+iB.w*1.37+iA.w*5.3));'+(tintMode?SKIN_COL:'vColor.xyz=iC;'));
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+BLOOD_HEAD).replace('#include <color_fragment>','#include <color_fragment>\n'+BLOOD)};lit(mat);
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+BLOOD_HEAD).replace('#include <color_fragment>','#include <color_fragment>\n'+BLOOD)};lit(mat,'rig'+(tintMode?1:0));
   const dmat=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
   dmat.onBeforeCompile=sh=>{sh.uniforms.uBones={value:boneTex};sh.uniforms.uHeadB=head.u;sh.uniforms.uTint={value:tintMode?1:0};sh.uniforms.uKeep={value:keep||ZERO2};sh.uniforms.uRig=uRig;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\n'+SKIN_HEAD).replace('#include <begin_vertex>','zs=zSkin();zp=zPos();'+SKIN_PLACE)};
-  dmat.customProgramCacheKey=()=>'zd'+(matId++);
+  dmat.customProgramCacheKey=()=>'zd';
   const mk=(o,max,shadow)=>{const g=new THREE.InstancedBufferGeometry(),nV=o.pos.length/3;g.setAttribute('position',new THREE.Float32BufferAttribute(o.pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(o.nor,3));if(o.uv)g.setAttribute('uv',new THREE.Float32BufferAttribute(o.uv,2));
     g.setAttribute('color',new THREE.Float32BufferAttribute(o.col||new Float32Array(o.pos.length).fill(1),3));g.setAttribute('zIdx',new THREE.Float32BufferAttribute(o.si,4));g.setAttribute('zWt',new THREE.Float32BufferAttribute(o.sw,4));g.setIndex(o.ix);
     {const pt=new Float32Array(nV);for(let i=0;i<nV;i++){let hw=0;for(let k=0;k<4;k++)if(head.set.has(o.si[i*4+k]))hw+=o.sw[i*4+k];pt[i]=(o.pt?o.pt[i]:5)+Math.min(1,hw)*.9}g.setAttribute('zPt',new THREE.Float32BufferAttribute(pt,1))}   // body part, with how much of the vertex follows the head packed into the fraction
@@ -1131,9 +1190,10 @@ function makeRig(boneTex,hi,lo,matOpts,tintMode,headY,front,head,means,keep){
     {const ft=new Float32Array(nV*3);if(o.pt){let H=0;for(let i=1;i<o.pos.length;i+=3)H=Math.max(H,o.pos[i]);   // belly, hips and thighs swell or slim along the surface normal; arms, head and feet stay put
       for(let i=0;i<nV;i++){const p=o.pt[i],x=o.pos[i*3],y=o.pos[i*3+1]/H;if(Math.abs(x)>.24*H/1.7||!(p===0||p===2||p===3||p===6||p===7))continue;const w=Math.exp(-(((y-.6)/.14)**2))+.45*Math.exp(-(((y-.42)/.1)**2))+.3*Math.exp(-(((y-.76)/.08)**2)),nx=o.nor[i*3],nz=o.nor[i*3+2],nl=Math.hypot(nx,nz)||1;
         ft[i*3]=nx/nl*.075*w;ft[i*3+2]=nz/nl*.075*w}}g.setAttribute('zFat',new THREE.Float32BufferAttribute(ft,3))}
-    const A=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4),B=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4),C=new THREE.InstancedBufferAttribute(new Float32Array(max*3),3),D=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4),Ee=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4);
-    for(const a of[A,B,C,D,Ee])a.setUsage(THREE.DynamicDrawUsage);g.setAttribute('iA',A);g.setAttribute('iB',B);g.setAttribute('iC',C);g.setAttribute('iD',D);g.setAttribute('iE',Ee);g.instanceCount=0;
-    const m=new THREE.Mesh(g,mat);m.customDepthMaterial=dmat;m.castShadow=shadow;m.receiveShadow=true;m.frustumCulled=false;scene.add(m);return{g,A,B,C,D,E:Ee,m,max,n:0}};
+    // what differs from person to person travels in one interleaved buffer (19 numbers each), so a rig is one upload a frame instead of five
+    const I=new THREE.InstancedInterleavedBuffer(new Float32Array(max*19),19),at=(n,o)=>new THREE.InterleavedBufferAttribute(I,n,o);I.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iA',at(4,0));g.setAttribute('iB',at(4,4));g.setAttribute('iC',at(3,8));g.setAttribute('iD',at(4,11));g.setAttribute('iE',at(4,15));g.instanceCount=0;
+    const m=new THREE.Mesh(g,mat);m.customDepthMaterial=dmat;m.castShadow=shadow;m.receiveShadow=true;m.frustumCulled=false;scene.add(m);return{g,I,F:I.array,m,max,n:0}};
   return{hi:mk(hi,HI_MAX,true),lo:mk(lo,LO_MAX,false)};
 }
 const BODY={},RSC=[];
@@ -1233,7 +1293,7 @@ function buildCharacters(mo,ppl){
    const tg=new THREE.Mesh(new THREE.TorusGeometry(.016,.003,6,10,Math.PI),gm);tg.rotation.set(Math.PI,Math.PI/2,0);tg.position.set(0,-.004,.045);gPistol.add(sl,br,fr,gr,tg);sl.castShadow=true}
   const gMach=new THREE.Group();{const bl=new THREE.Mesh(new THREE.BoxGeometry(.006,.05,.46),lit(new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:.3,metalness:.9})));bl.position.set(0,.01,.3);const hd=new THREE.Mesh(new THREE.BoxGeometry(.026,.032,.13),gm);hd.position.set(0,0,0);gMach.add(bl,hd);gMach.visible=false}
   gun.add(gLong,gPistol,gMach);gun.userData={gLong,gPistol,gMach};scene.add(gun);
-  const mf=new THREE.Mesh(new THREE.PlaneGeometry(.7,.7),new THREE.MeshBasicMaterial({color:new THREE.Color(8,5,1.5),transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,
+  const mf=new THREE.Mesh(new THREE.PlaneGeometry(.7,.7),new THREE.MeshBasicMaterial({color:new THREE.Color(8,5,1.5),transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
     map:(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),gr=x.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'rgba(255,200,90,.8)');gr.addColorStop(1,'rgba(255,120,0,0)');x.fillStyle=gr;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})()}));scene.add(mf);
   const laser=new THREE.Mesh(new THREE.BoxGeometry(.012,.012,1).translate(0,0,.5),new THREE.MeshBasicMaterial({color:new THREE.Color(5,.25,.2),transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false}));laser.visible=false;scene.add(laser);
   const dot=new THREE.Mesh(new THREE.SphereGeometry(.035,8,6),new THREE.MeshBasicMaterial({color:new THREE.Color(9,.4,.3)}));dot.visible=false;scene.add(dot);
@@ -1241,11 +1301,11 @@ function buildCharacters(mo,ppl){
   // things people carry and drop
   const d=new THREE.Object3D(),hide=()=>{d.position.set(0,-60,0);d.scale.set(1,1,1);d.rotation.set(0,0,0);d.updateMatrix();return d.matrix};
   const bagG=toGeo(mergeGeo([[UBOX,TM(0,0,0,0,.3,.34,.14),[1,1,1]],[UBOX,TM(0,.22,0,0,.16,.1,.02),[.7,.7,.7]]]));
-  CARRY.bag=new THREE.InstancedMesh(bagG,furnMat,260);CARRY.phone=new THREE.InstancedMesh(new THREE.BoxGeometry(.075,.14,.012),new THREE.MeshBasicMaterial({color:new THREE.Color(1.6,2.1,3)}),200);
-  CARRY.drop=new THREE.InstancedMesh(bagG,furnMat,90);{const sg=new THREE.SphereGeometry(.05,8,6);sg.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(sg.attributes.position.count*3).fill(1),3));CARRY.fruit=new THREE.InstancedMesh(sg,furnMat,450)}
+  CARRY.bag=new THREE.InstancedMesh(bagG,furnMatI,260);CARRY.phone=new THREE.InstancedMesh(new THREE.BoxGeometry(.075,.14,.012),new THREE.MeshBasicMaterial({color:new THREE.Color(1.6,2.1,3)}),200);
+  CARRY.drop=new THREE.InstancedMesh(bagG,furnMatI,90);{const sg=new THREE.SphereGeometry(.05,8,6);sg.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(sg.attributes.position.count*3).fill(1),3));CARRY.fruit=new THREE.InstancedMesh(sg,furnMatI,450)}
   for(const k of['drop','fruit']){const m=CARRY[k];for(let i=0;i<m.count;i++){m.setMatrixAt(i,hide());m.setColorAt(i,new THREE.Color(1,1,1))}}
   CARRY.bag.count0=260;CARRY.phone.count0=200;
-  for(const k in CARRY){const m=CARRY[k];m.frustumCulled=false;m.castShadow=k!=='phone';if(k==='bag'||k==='phone'){m.count=0;if(k==='bag')m.setColorAt(0,new THREE.Color(1,1,1))}scene.add(m)}
+  for(const k in CARRY){const m=CARRY[k];m.frustumCulled=false;m.castShadow=k!=='phone';m.userData.sd=m.castShadow?1:0;if(k==='bag'||k==='phone'){m.count=0;if(k==='bag')m.setColorAt(0,new THREE.Color(1,1,1))}scene.add(m)}
 }
 const CARRY={},bags=[];let dropI=0,fruitI=0;const _d=new THREE.Object3D(),_c=new THREE.Color();
 function dropBag(q){ // the shopping hits the ground and scatters
@@ -1280,9 +1340,9 @@ function buildFx(){
   const cg=new THREE.PlaneGeometry(5,5);cg.rotateX(-Math.PI/2);cg.setAttribute('cell',new THREE.InstancedBufferAttribute(new Float32Array(DEC),1));
   const sp=new THREE.TextureLoader().load('models/splat.png'),dm=new THREE.MeshStandardMaterial({color:0xffffff,map:sp,roughness:.1,metalness:0,transparent:true,opacity:.94,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   dm.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float cell;').replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=(vMapUv+vec2(mod(cell,4.),floor(cell/4.)))*vec2(.25,.5);')};   // each stain picks one of eight shapes from the atlas
-  decals=new THREE.InstancedMesh(cg,lit(dm),DEC);
+  decals=new THREE.InstancedMesh(cg,lit(dm,'dec'),DEC);
   dd.position.set(0,-50,0);dd.updateMatrix();for(let i=0;i<DEC;i++){decals.setMatrixAt(i,dd.matrix);decals.setColorAt(i,new THREE.Color(0))}decals.frustumCulled=false;scene.add(decals);
-  windM=new THREE.InstancedMesh(GEO.paper,flatMat,12);windM.frustumCulled=false;for(let i=0;i<12;i++){windM.setColorAt(i,new THREE.Color(.5,.49,.45));windP.push({x:0,z:0,a:rnd(6),ph:rnd(6),life:0})}scene.add(windM);
+  windM=new THREE.InstancedMesh(GEO.paper,flatMatI,12);windM.frustumCulled=false;for(let i=0;i<12;i++){windM.setColorAt(i,new THREE.Color(.5,.49,.45));windP.push({x:0,z:0,a:rnd(6),ph:rnd(6),life:0})}scene.add(windM);
   for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),new THREE.MeshBasicMaterial({color:new THREE.Color(7,3,.6),transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false}));m.visible=false;scene.add(m);booms.push({m,t:1,r:1})}
 }
 const flames=[];
@@ -1325,7 +1385,6 @@ const P={x:0,z:0,yaw:Math.PI,pitch:0,hp:100,st:100,w:0,unl:1,mags:[15,7,30],ammo
 let zombies=[],people=[],pickups=[],drop=null,kills=0,rescued=0,day=1,tday=.1,state='menu',shake=0,flowT=0,spawnT=0,nameT=0,groanT=0,tileT=0,emT=0,best={d:0,k:0},frameN=0,hitT=0,hitHead=false;
 const CYCLE=360;
 const input={mx:0,my:0,fire:false,held:false,run:false,aim:false};
-const cfg={sens:1,inv:false};try{Object.assign(cfg,JSON.parse(localStorage.getItem('malagaz_cfg')||'{}'))}catch(e){}
 let landmarks=[];
 const ICO={aim:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5" stroke="currentColor" stroke-width="1.500"/></svg>',fire:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M6 15V7c0-3 1-5 2-6 1 1 2 3 2 6v8z"/></svg>',mach:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M2 14l1.500-1.500 1 1L3 15zM5 11 13 1.500c1 1.500 1 3 .2 4.300L6.200 12.200z"/></svg>',rel:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4v2.500L12 3 8 0z"/></svg>',swap:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M4 1 1 4l3 3V5h8V3H4zM12 9v2H4v2h8v2l3-3z"/></svg>',push:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M5 15V8L3.500 9.500 2.500 8.500 6 4h1V1.500h1.500V7h1V2.500H11V7h1V4h1.500v7c0 2.500-1.500 4-4 4z"/></svg>',bot:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M6.500 1h3v3L11 6.500V14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6.500L6.500 4z"/></svg>',heart:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M8 14.200 2.300 8.600a3.600 3.600 0 0 1 5.100-5.100l.6.6.6-.6a3.600 3.600 0 0 1 5.100 5.100z"/></svg>',pist:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M1 4h13v3H8.500l-1 2H5.500v4h-3V8H1z"/></svg>',long:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M0 6h11l5 1v2h-6l-1 1H6.500v3H4V9.500H0z"/></svg>'};
 function toast(t,ms=2600){const e=$('toast');let m;if((m=/(\d+)\s*(loose |)(rounds|cartridges)/i.exec(t)))t=ICO.fire+' +'+m[1];else if(/^<svg/.test(t)){}else if(/bottle/i.test(t)&&!/^“/.test(t))t=ICO.bot+' +1';else if(/^“[^”]*”/.test(t))t=/^“[^”]*”/.exec(t)[0];else return;e.innerHTML=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,ms)}
@@ -1588,7 +1647,7 @@ function newDrop(){
   if(drop)scene.remove(drop.g);
   const ok=landmarks.filter(l=>{const d=Math.hypot(l.x-P.x,l.z-P.z);return d>140&&d<520}),pool=ok.length?ok:landmarks,L=pool[rnd(pool.length)|0];
   const g=new THREE.Group(),crate=new THREE.Mesh(new THREE.BoxGeometry(1.3,1,1.3),lit(new THREE.MeshStandardMaterial({color:0x4b5a3a,roughness:.7,metalness:.3})));crate.position.y=.5;crate.castShadow=true;
-  const beam=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,160,8,1,true),new THREE.MeshBasicMaterial({color:new THREE.Color(.5,2.4,.7),transparent:true,opacity:.22,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false}));beam.position.y=80;
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,160,8,1,true),new THREE.MeshBasicMaterial({color:new THREE.Color(.5,2.4,.7),transparent:true,opacity:.22,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,fog:false}));beam.position.y=80;
   g.add(crate,beam);g.position.set(L.x,0,L.z);scene.add(g);drop={x:L.x,z:L.z,g,name:L.name};toast('Supply drop: '+L.name,3600);
 }
 
@@ -1792,7 +1851,7 @@ function startNode(){let sx=0,sz=0,c=0;for(const s of roadSegs)if(s[4]===LARIOS)
   for(let n=0;n<NX.length;n++){if(nodeName[n]!==LARIOS||(NX[n]-NX[n0])**2+(NZ[n]-NZ[n0])**2>70*70)continue;let m=1e9;for(const s of roadSegs){if(s[4]===LARIOS||s[4]<0)continue;m=Math.min(m,(s[0]-NX[n])**2+(s[1]-NZ[n])**2,(s[2]-NX[n])**2+(s[3]-NZ[n])**2)}if(m>bs){bs=m;best=n}}   // mid-block, away from the side streets
   return best}
 function startYaw(n){let b=null,bz=1e9;for(const v of ADJ[n])if(nodeName[v]===LARIOS&&NZ[v]<bz){bz=NZ[v];b=v}return b===null?Math.PI:Math.atan2(NX[b]-NX[n],NZ[b]-NZ[n])}
-async function resetGame(saved){
+async function resetGame(saved){gridOK=false;
   zombies=[];people=[];for(const p of pickups)scene.remove(p.g);pickups=[];for(const t of tiles.values())if(t.state==='ready')unloadTile(t);for(const t of tiles.values())t.first=true;
   if(player)player.dieT=0;Object.assign(P,{by:Math.PI,turn:0,hp:100,st:100,w:0,unl:1,mags:[15,7,30],ammo:15,cd:0,rel:0,hurtT:0,yaw:Math.PI,pitch:0,aimK:0,rec:0,sit:null,cl:0,pole:null,car:null,hid:false,act:null,bottles:0,rep:0});bags.length=0;evts.length=0;USE.tgt=USE.push=null;kills=0;civK=0;dryT=-99;clearPolice(0);initFlow();rescued=0;day=1;tday=.1;wave=0;waveT=34;waveOn=false;waveWarn=false;grace=saved&&saved.hp>0?0:26;
   const n=startNode();P.x=NX[n];P.z=NZ[n];P.yaw=P.by=startYaw(n);
@@ -1802,7 +1861,7 @@ async function resetGame(saved){
 }
 
 /* ================= simulation ================= */
-const GC=1,GN=150;const gHead=new Int32Array(GN*GN),gNext=new Int32Array(ZMAX+PMAX+128);
+const GC=1,GN=150;const gHead=new Int32Array(GN*GN),gNext=new Int32Array(ZMAX+PMAX+128);let gX0=0,gZ0=0,gridOK=false;
 const zC=new Grid(7,48),pG=new Grid(2.5,128);
 let grace=0,panT=0;
 let wave=0,waveT=38,waveOn=false,waveN=0,waveLeft=0,waveAge=0,waveX=0,waveZ=0,waveChk=0,waveWarn=false;
@@ -1834,10 +1893,12 @@ function initFlow(){flowA.length=0;const re=/Larios|Granada|Nueva|Constituci|Ala
   const rbs=[];for(const k of[9,10,11,17,18,19])if(BODY[k])for(const b of BODY[k])rbs.push(b.rb);if(!S.length||!rbs.length)return;
   for(let i=0,N=TOUCH?450:3000;i<N;i++){let r=Math.random()*tot,k=0;for(;k<S.length-1;k++){r-=S[k].w;if(r<0)break}const g=S[k];
     flowA.push({g,t:Math.random()*g.L,dir:Math.random()<.5?1:-1,lat:g.road?(Math.random()<.5?-1:1)*(g.lat+rnd(-.9,.9)):rnd(-g.lat,g.lat),v:rnd(.9,1.45),rb:rbs[rnd(rbs.length)|0],s:rnd(.95,1.04),cyc:Math.random(),c0:rnd(.9,1.05),x:0,z:0,yaw:0,run:0,px:0,pz:0})}}
-function updFlow(dt){if(!flowA.length)return;zcT-=dt;if(zcT<=0){zcT=.4;zcell.clear();for(const z of zombies)if(!z.dead)zcell.add((Math.floor(z.x/14)+600)*2048+Math.floor(z.z/14)+600)}
+function updFlow(dt0){if(!flowA.length)return;zcT-=dt0;if(zcT<=0){zcT=.4;zcell.clear();for(const z of zombies)if(!z.dead)zcell.add((Math.floor(z.x/14)+600)*2048+Math.floor(z.z/14)+600)}
   const sd=CLIPD.m_walk.dist||1.4;
-  for(let i=flowA.length-1;i>=0;i--){const a=flowA[i],g=a.g,sp=a.v*(a.run?3:1);a.t+=a.dir*sp*dt;if(a.t<0||a.t>g.L){a.dir=-a.dir;a.t=clamp(a.t,0,g.L);a.lat=-a.lat}
-    const x=g.s[0]+g.ux*a.t-g.uz*a.lat,z=g.s[1]+g.uz*a.t+g.ux*a.lat,dx=x-P.x,dz=z-P.z,d2=dx*dx+dz*dz;
+  const sf2=Math.min(Q.sf,40)**2;
+  for(let i=flowA.length-1;i>=0;i--){const a=flowA[i];if(a.fd&&((i+frameN)&1))continue;const dt=a.fd?dt0*2:dt0,g=a.g,sp=a.v*(a.run?3:1);a.t+=a.dir*sp*dt;   // the same saving as for people: far walkers move every other frame
+if(a.t<0||a.t>g.L){a.dir=-a.dir;a.t=clamp(a.t,0,g.L);a.lat=-a.lat}
+    const x=g.s[0]+g.ux*a.t-g.uz*a.lat,z=g.s[1]+g.uz*a.t+g.ux*a.lat,dx=x-P.x,dz=z-P.z,d2=dx*dx+dz*dz;a.fd=d2>sf2;
     if(d2<4e4){const ex=x-cam.position.x,ez=z-cam.position.z,c2=ex*ex+ez*ez;if(d2<1.5){const d=Math.sqrt(d2)||.01;a.px+=(dx/d*(1.25-d)-a.px)*.3;a.pz+=(dz/d*(1.25-d)-a.pz)*.3}else if(c2<2.2){const d=Math.sqrt(c2)||.01;a.px+=(ex/d*(1.5-d)-a.px)*.3;a.pz+=(ez/d*(1.5-d)-a.pz)*.3}else{a.px*=.94;a.pz*=.94}
       const ck=(Math.floor(x/14)+600)*2048+Math.floor(z/14)+600;a.run=0;
       if(zcell.size&&(zcell.has(ck)||zcell.has(ck+1)||zcell.has(ck-1)||zcell.has(ck+2048)||zcell.has(ck-2048))){a.run=1;
@@ -1910,7 +1971,7 @@ function updWave(dt){updPolice(dt);updAmbient(dt);updFlow(dt);
   else{waveT-=dt;if(!waveWarn&&waveT<12){waveWarn=true;announce('MOVEMENT REPORTED','A horde is gathering. Pick your ground.',3600)}if(waveT<=0)startWave()}
 }
 function bite(q,z){if(P.host===q)P.host=null;q.vl=null;q.vy=0;q.ang=0;q.cor=0;q.aim=0;unseat(q);evt(q.x,q.z,26,.6,'scream');if(q.bag){q.bag=false;dropBag(q)}if(q.pole){q.pole.busy=false;q.pole=null}q.cl=0;q.pose=0;q.hidden=false;q.phone=0;q.state='dead';q.t=rnd(4.5,8);q.fall=0;{const r=Math.random();q.dk=r<.5?'DB':r<.75?'DS':'DF';q.yaw=q.dk==='DF'?Math.atan2(q.x-z.x,q.z-z.z):Math.atan2(z.x-q.x,z.z-q.z)}z.feed=2.4;z.yaw=Math.atan2(q.x-z.x,q.z-z.z);z.prey=null;burst(q.x,1.3,q.z,10,0,2,3,.8);decal(q.x,q.z,.6,0x3a0404);const d=Math.hypot(q.x-P.x,q.z-P.z);if(d<45)sfx.scream(clamp(1.4-d/40,.3,1.3))}
-function step(dt){
+function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
   frameN++;tday+=dt/CYCLE;screamT-=dt;
   if(tday>=1){tday-=1;day++;toast('NIGHT '+day+' — dawn never comes',3500);newDrop();sfx.drop()}
   const sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),fx=sy,fz=cy,rx=-cy,rz=sy;
@@ -1945,11 +2006,15 @@ function step(dt){
   if(spawnT<=0&&activeNodes.length){spawnT=.3;const target=Math.min(ZMAX,activeNodes.length*DENS*(1+.15*(day-1))*1.2);
     if(zombies.length<target)for(let t=0;t<6;t++){const n=activeNodes[rnd(activeNodes.length)|0],d2=(NX[n]-P.x)**2+(NZ[n]-P.z)**2;if(d2<75*75||(d2<150*150&&los(NX[n],NZ[n],P.x,P.z)))continue;   // never appear in plain view
       const c=1+(rnd(5)|0);for(let i=0;i<c;i++)spawnZombieAt(n,d2<200*200?20:0);break}}
-  gHead.fill(-1);const gx0=P.x-GN*GC/2,gz0=P.z-GN*GC/2;
+  // the neighbour grids are rebuilt every other frame: queries read live positions and check distances themselves, so a grid one frame old
+  // only means that somebody who has just changed cell is found a frame late
+  if(frameN&1||!gridOK){gridOK=true;gX0=P.x-GN*GC/2;gZ0=P.z-GN*GC/2;gHead.fill(-1);const gx0=gX0,gz0=gZ0;
   for(let i=0;i<zombies.length&&i<gNext.length;i++){const z=zombies[i];if(z.dead)continue;const cx=Math.floor((z.x-gx0)/GC),cz=Math.floor((z.z-gz0)/GC);if(cx<0||cz<0||cx>=GN||cz>=GN)continue;const k=cz*GN+cx;gNext[i]=gHead[k];gHead[k]=i}
-  zC.build(zombies,P.x,P.z,z=>!z.dead);pG.build(people,P.x,P.z,q=>q.state!=='dead');
+  zC.build(zombies,P.x,P.z,z=>!z.dead);pG.build(people,P.x,P.z,q=>q.state!=='dead')}
+  const gx0=gX0,gz0=gZ0;
   let near=0,losBudget=24;
   for(let i=zombies.length-1;i>=0;i--){const z=zombies[i];
+    const fz=(z.x-P.x)**2+(z.z-P.z)**2>sf2;if(fz&&((i+frameN)&1))continue;const dt=fz?dt0*2:dt0;   // a long way off: every other frame with a double time step, like the crowd
     if(z.dead){z.fall=Math.min(1,z.fall+dt*(z.dk==='DB'?.85:1.3));z.x+=z.kx*dt;z.z+=z.kz*dt;const kd=Math.exp(-6*dt);z.kx*=kd;z.kz*=kd;
       if(z.fall>=1&&!z.pool){z.pool=1;const sg=z.dk==='DF'?.8:z.dk==='DB'?-.45:-.8;decal(z.x+Math.sin(z.yaw)*sg*z.s,z.z+Math.cos(z.yaw)*sg*z.s,rnd(.5,.85),0x2a0303)}z.gone-=dt;if(z.gone<=0){zombies[i]=zombies[zombies.length-1];zombies.pop()}continue}
     if(z.rise>0){z.rise-=dt*(z.dk==='DB'?.4:.55);if(z.rise>0)continue;   // getting up off the ground; the recorded get-up finishes a step away from where the body lay
@@ -1957,7 +2022,7 @@ function step(dt){
     if(z.hit>0)z.hit-=dt;z.act=0;
     const dx=P.x-z.x,dz=P.z-z.z,d2=dx*dx+dz*dz;if(z.wave)z.alert=Math.max(z.alert,30);
     if(d2>160*160&&z.alert<=0&&(i+frameN)%8)continue;
-    const d=Math.sqrt(d2),zdt=(d>160&&z.alert<=0)?dt*8:dt;
+    const d=Math.sqrt(d2),zdt=(d>160&&z.alert<=0)?dt0*8:dt;
     if(d<22)near++;
     if(d<50){z.losT-=dt;if(z.losT<=0&&losBudget>0){losBudget--;z.losT=.45+rnd(.2);z.see=!P.hid&&los(z.x,z.z,P.x,P.z);if(z.see&&(d<36||z.alert>0))z.alert=Math.max(z.alert,25)}}else z.see=false;
     if(d<7&&!P.hid)z.alert=Math.max(z.alert,15);if(z.shv>0)z.shv-=zdt;
@@ -1996,6 +2061,7 @@ function step(dt){
   for(let i=evts.length-1;i>=0;i--){evts[i].t-=dt;if(evts[i].t<=0)evts.splice(i,1)}
   let follow=0;const zNear=(x,z)=>{let c=0;zC.near(x,z,0,()=>{c++});return c};
   for(let i=people.length-1;i>=0;i--){const q=people[i];
+    const fd=(q.x-P.x)**2+(q.z-P.z)**2>sf2;if(fd&&((i+frameN)&1))continue;const dt=fd?dt0*2:dt0;   // a long way off: stepped every other frame with a double time step; at that distance it cannot be told apart
     if(q.state==='dead'){q.fall=Math.min(1,q.fall+dt*(q.dk==='DB'?.85:1.25));q.t-=dt;
       if(q.t<=0){if(zombies.length<ZMAX+140){const n=nearestNode(q.x,q.z);if(n>=0){const z=spawnZombieAt(n,14,q.rig);z.rb=q.rb;z.x=q.x;z.z=q.z;z.s=q.s;z.yaw=q.yaw;z.h1=q.h1;z.h2=q.h2;z.la=q.la;z.lf=q.lf;z.c0=q.c0;z.c1=q.c1;z.c2=q.c2;z.dk=q.dk;z.rise=1;z.ca=q.ca;z.lr=q.lr;if(q.kid||Math.random()<.12){z.type=2;z.sp=rnd(2.3,3);z.hp=q.kid?35:55}}}rmPerson(i)}
       else if(q.noTurn&&q.t<1e9-25)rmPerson(i);continue}
@@ -2135,13 +2201,13 @@ function render(dt,time,rdt){
   xh.style.setProperty('--g',gap.toFixed(1)+'px');xh.className='hud'+(AIM.z?' on':'')+(hitT>0?(hitHead?' hit head':' hit'):'');
   // crowd and horde instances: near ones in full detail, the rest low detail, same skeletal animation
   for(const r of rigs){r.hi.n=0;r.lo.n=0}
-  const cx=cam.position.x,cz=cam.position.z,far=Math.min(scene.fog.far+8,TOUCH?130:1e3),far2=far*far,hr2=HI_R*HI_R,cfx=CAMS.fx,cfz=CAMS.fz;
-  const put=(o,x,z,yaw,s,row,yo,c0,c1,c2,h1,h2,la,lf,zk,roll,row2,bw,lean,hy)=>{const n=o.n++,A=o.A.array,B=o.B.array,C=o.C.array,D=o.D.array,E=o.E.array;A[n*4]=x;A[n*4+1]=z;A[n*4+2]=yaw;A[n*4+3]=s;B[n*4]=row;B[n*4+1]=yo;B[n*4+2]=h1;B[n*4+3]=h2;C[n*3]=c0;C[n*3+1]=c1;C[n*3+2]=c2;D[n*4]=la;D[n*4+1]=lf;D[n*4+2]=zk;D[n*4+3]=roll;E[n*4]=row2;E[n*4+1]=bw;E[n*4+2]=lean;E[n*4+3]=hy};
+  const cx=cam.position.x,cz=cam.position.z,far=Math.min(scene.fog.far+8,Q.far),far2=far*far,hr2=(Q.hiR*hrK)**2,cfx=CAMS.fx,cfz=CAMS.fz;
+  const put=(o,x,z,yaw,s,row,yo,c0,c1,c2,h1,h2,la,lf,zk,roll,row2,bw,lean,hy)=>{const F=o.F,k=o.n++*19;F[k]=x;F[k+1]=z;F[k+2]=yaw;F[k+3]=s;F[k+4]=pe2>900?Math.floor(row):row;F[k+5]=yo;F[k+6]=h1;F[k+7]=h2;F[k+8]=c0;F[k+9]=c1;F[k+10]=c2;F[k+11]=la;F[k+12]=lf;F[k+13]=zk;F[k+14]=roll;F[k+15]=row2;F[k+16]=bw;F[k+17]=lean;F[k+18]=hy};
   // whenever somebody changes what they are doing, the old pose is cross-faded into the new clip instead of snapping
   const fade=(e,c,row)=>{if(e.ca!==c){e.pr=e.lr===undefined?row:e.lr;e.bw=e.ca?1:0;e.ca=c}e.lr=row;if(e.bw>0)e.bw=Math.max(0,e.bw-dt*4.2);return e.bw*e.bw*(3-2*e.bw)};
   const hyaw=(e,want,k)=>{let a=want===null?0:want-e.yaw;a=clamp(Math.atan2(Math.sin(a),Math.cos(a)),-1.15,1.15);e.hy=(e.hy||0)+(a-(e.hy||0))*Math.min(1,dt*k);return e.hy};
-  shN=0;
-  for(let i=0;i<zombies.length;i++){const z=zombies[i],ex=z.x-cx,ez=z.z-cz,e2=ex*ex+ez*ez;if(e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;
+  shN=0;let pe2=0;   // pe2: how far the person being placed is; beyond 30 m put() sends a whole animation row, so the shader reads one pose instead of blending two
+  for(let i=0;i<zombies.length;i++){const z=zombies[i],ex=z.x-cx,ez=z.z-cz,e2=ex*ex+ez*ez;if(e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;
     let c,row;const down=z.dead||z.rise>0;
     if(down){if(!z.dead&&z.dk==='DB'){c=CLIP.RB;row=c.base+clamp(1-z.rise,0,.9999)*c.n}else{c=CLIP[z.dk];row=c.base+clamp(z.dead?z.fall:z.rise,0,.9999)*c.n}}else{c=z.feed>0?CLIP.ZF:z.act===1?CLIP.ZA:z.mv?CLIP[z.ck]:CLIP.ZI;row=c.base+z.cyc*c.n*.9999}
     const bw=fade(z,c,row),r=rigs[z.rb],o=e2<hr2&&r.hi.n<r.hi.max?r.hi:r.lo;if(o.n>=o.max)continue;
@@ -2149,7 +2215,7 @@ function render(dt,time,rdt){
     put(o,z.x,z.z,z.yaw,z.s,row,z.dead&&z.gone<1.5?-(1.5-z.gone)*.3:0,z.c0,z.c1,z.c2,z.h1,z.h2,z.la,z.lf,1,down?0:z.roll,z.pr||0,bw,down?0:z.hit>0?-.45*z.hit/.3:z.mv?.07:0,hy);
     if(e2<1225)shadow(z.x,z.z,e2,z.s,down?(z.dk==='DF'?1:z.dk==='DB'?-.55:-1)*clamp(z.dead?z.fall:z.rise,.05,1):0,z.yaw)}
   let nb=0,np=0;
-  for(let i=0;i<people.length;i++){const q=people[i],ex=q.x-cx,ez=q.z-cz,e2=ex*ex+ez*ez;if(e2<.4||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;
+  for(let i=0;i<people.length;i++){const q=people[i],ex=q.x-cx,ez=q.z-cz,e2=ex*ex+ez*ez;if(e2<.4||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;
     const dead=q.state==='dead',st=q.state;let c,row;
     if(dead){c=CLIP[q.dk];row=c.base+Math.min(.9999,q.fall)*c.n}
     else{c=q.aim>0?CLIP.CA:q.cl>.05?CLIP.HL:q.pose===1?CLIP.HC:q.pose===2?CLIP[SITC[q.sv|0]]:q.sp>3.4?(q.hands&&st==='panic'?CLIP.HP:CLIP.HR):q.sp>1.9?CLIP.HJ:q.moving?(q.age===4?CLIP.HO:CLIP.HW):q.chat?CLIP.HT:q.phone===1?CLIP.HF:st==='look'&&q.alarm>.3?CLIP.HK:CLIP.HI;row=c.base+q.cyc*c.n*.9999}
@@ -2165,12 +2231,13 @@ function render(dt,time,rdt){
     if(e2<2500&&!dead){const sn=Math.sin(q.yaw),cs=Math.cos(q.yaw);
       if(q.bag&&nb<CARRY.bag.count0){_d.position.set(q.x-cs*.27*q.s,.56*q.s+Math.sin(q.cyc*12.6)*.02*q.moving,q.z+sn*.27*q.s);_d.rotation.set(0,q.yaw,0);_d.scale.set(1,1,1);_d.updateMatrix();CARRY.bag.setMatrixAt(nb,_d.matrix);CARRY.bag.setColorAt(nb,_c.setHSL(q.bagH,.25,.78));nb++}
       if(q.phone&&np<CARRY.phone.count0){const up=q.phone===2;_d.position.set(q.x+sn*(up?.38:.3)*q.s-(up?0:cs*.16*q.s),(up?1.52:1.17)*q.s,q.z+cs*(up?.38:.3)*q.s+(up?0:sn*.16*q.s));_d.rotation.set(up?0:-.9,q.yaw,0);_d.scale.set(1,1,1);_d.updateMatrix();CARRY.phone.setMatrixAt(np,_d.matrix);np++}}}
-  for(let i=0;i<flowA.length;i++){const a=flowA[i],ex=a.x-cx,ez=a.z-cz,e2=ex*ex+ez*ez;if(e2<.8||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;const c=a.run?CLIP.HR:CLIP.HW,r=rigs[a.rb],o=e2<hr2&&r.hi.n<r.hi.max?r.hi:r.lo;if(o.n>=o.max)continue;
+  for(let i=0;i<flowA.length;i++){const a=flowA[i],ex=a.x-cx,ez=a.z-cz,e2=ex*ex+ez*ez;if(e2<.8||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;const c=a.run?CLIP.HR:CLIP.HW,r=rigs[a.rb],o=e2<hr2&&r.hi.n<r.hi.max?r.hi:r.lo;if(o.n>=o.max)continue;
     put(o,a.x,a.z,a.yaw,a.s,c.base+a.cyc*c.n*.9999,0,a.c0,0,0,0,0,0,0,0,0,0,0,a.run?.12:0,0);if(e2<500)shadow(a.x,a.z,e2,a.s,0,a.yaw)}
   if(!P.car)shadow(P.x,P.z,0,1,0,P.yaw);
   shadowM.count=shN;shadowM.instanceMatrix.needsUpdate=true;shadowM.instanceColor.needsUpdate=true;
   CARRY.bag.count=nb;CARRY.phone.count=np;CARRY.bag.instanceMatrix.needsUpdate=CARRY.phone.instanceMatrix.needsUpdate=true;if(CARRY.bag.instanceColor)CARRY.bag.instanceColor.needsUpdate=true;
-  for(const r of rigs)for(const o of[r.hi,r.lo]){o.g.instanceCount=o.n;if(!o.n&&!o.was)continue;o.was=o.n;for(const a of[o.A,o.B,o.C,o.D,o.E]){a.clearUpdateRanges();a.addUpdateRange(0,Math.max(1,o.n)*a.itemSize);a.needsUpdate=true}}
+  {let hiT=0;for(const r of rigs)hiT+=r.hi.n;hrK=hiT>Q.hiN?Math.max(.3,hrK*.93):hiT<Q.hiN*.8?Math.min(1,hrK*1.03):hrK}   // too many people in full detail: pull the radius in a little, and let it back out when there is room
+  for(const r of rigs)for(const o of[r.hi,r.lo]){o.g.instanceCount=o.n;o.m.visible=o.n>0||!READY;if(!o.n)continue;o.I.clearUpdateRanges();o.I.addUpdateRange(0,o.n*19);o.I.needsUpdate=true}   // a rig nobody is using this frame is hidden, so the renderer does not set it up for nothing
   for(let i=0;i<pickups.length;i++)pickups[i].g.children[pickups[i].g.children.length-1].material.opacity=.18+.08*Math.sin(performance.now()/300+i);
   emT-=dt;if(emT<=0){emT=.12;updateEmissives(time)}
   updateLM(time);U.uTime.value=time;
@@ -2184,11 +2251,11 @@ function render(dt,time,rdt){
   for(const t of tracers)if(t.visible){t.material.opacity-=dt*12;if(t.material.opacity<=0)t.visible=false}
   for(const b of booms)if(b.t<1){b.t+=dt*2.6;b.m.scale.setScalar(b.r*(.3+b.t*.9));b.m.material.opacity=Math.max(0,.85*(1-b.t));if(b.t>=1)b.m.visible=false}
   flashL.intensity*=Math.exp(-16*dt);grade.uniforms.uT.value=time%100;
-  if(quality>=2)renderRefl();else RU.k.value=0;
-  if(quality>=1)composer.render(dt);else renderer.render(scene,cam);
-  if(!vigSet){vigSet=true;$('vig').style.display=quality>=1?'none':'block'}
+  if(Q.refl)renderRefl();else RU.k.value=0;
+  if(shTick--<=0){renderer.shadowMap.needsUpdate=true;shTick=Q.se-1}
+  if(POST)composer.render(dt);else renderer.render(scene,cam);
 }
-let hudT=0,vigSet=false;
+let hudT=0;
 let wvMax=0,magKey='';
 function drawMag(){const Wp=WEAP[P.w],n=P.mags[P.w],k=P.w+'|'+n+'|'+(P.rel>0?1:0)+'|'+(P.car?1:0);if(k===magKey)return;magKey=k;const m=$('mag');if(P.car){m.innerHTML='';return}
   let s='';for(let i=0;i<Wp.mag;i++)s+='<i class="'+(i<n?'':'e')+(Wp.pel>1?' sh':'')+'"></i>';m.innerHTML=s;m.className=(P.rel>0?'rel ':'')+(Wp.mag>16?'two':'')}
@@ -2216,18 +2283,35 @@ function hud(dt){
   if(TOUCH)$('bAim').classList.toggle('on',input.aim);
   drawMini();
 }
-let fpsT=0,fpsN=0,warm=0;
-function govern(dt){if(state!=='play')return;warm+=dt;if(warm<3)return;fpsT+=dt;fpsN++;if(fpsT<2.5)return;const fps=fpsN/fpsT;fpsT=0;fpsN=0;
-  if(fps>=26||quality<=-2)return;quality--;vigSet=false;
-  if(quality===1){bloom.enabled=false;ao.enabled=false;PR=Math.min(PR,1.1);resize()}
-  else if(quality===0){PR=1;resize()}
-  else if(quality===-1){sun.shadow.mapSize.set(1024,1024);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}torch.castShadow=false;PR=.8;resize()}
-  else{renderer.shadowMap.enabled=false;scene.traverse(o=>{if(o.material)o.material.needsUpdate=true})}}
+// The governor: holds the frame rate by moving along the quality ladder. Down when frames are late for two seconds running; up one level after a
+// stretch of full-rate play, waiting three times longer before retrying a level each time it turns out to be too much for the machine.
+// The target is 60 a second, or whatever the machine tops out at: if two levels down buy nothing, the limit is the processor or a capped display,
+// not the graphics card, so the picture goes back up and the rate it had becomes the target. Phones keep the 30 they were tuned for.
+let gT=0,gN=0,gH=0,gHn=0,gWarm=0,gGood=0,gLow=0,gFrom=-1,gFromFps=0,gCap=TOUCH?30:60,READY=false;const gFail=[];
+function saveCfg(){try{localStorage.setItem('malagaz_cfg',JSON.stringify(cfg))}catch(e){}}
+function setAuto(n){applyLevel(n);gWarm=1;gGood=gLow=0;gT=gN=gH=gHn=0;cfg.ql=QN;saveCfg()}
+function govern(dt){   // dt: real seconds since the last frame
+  if(QMAN[cfg.q]!==undefined||document.hidden||state==='loading'||dt>=1){gWarm=Math.min(gWarm,1);gT=gN=gH=gHn=0;return}
+  gWarm+=dt;if(gWarm<2)return;gT+=dt;gN++;if(dt>.1){gH+=dt;gHn++}if(gT<1)return;
+  const fps=gH<gT*.4?(gN-gHn)/(gT-gH):gN/gT;gT=gN=gH=gHn=0;   // an isolated hitch is left out of the average; a run of them is not
+  if(!TOUCH&&fps>gCap)gCap=Math.min(60,fps);const lo=gCap*.88,hi=gCap*.95;
+  gLow=fps<lo?gLow+1:0;const low=gLow>=2||fps<lo*.75;   // one slow second (a new part of town loading, say) is not a reason to give up picture quality
+  if(gFrom>=0&&(fps>=lo||fps>=gFromFps*1.15))gFrom=-1;   // the way down worked, or is clearly helping
+  if(low&&gFrom>=0&&(gFrom-QN>=2||QN<=0)){const back=gFrom;if(!TOUCH)gCap=Math.max(20,gFromFps);gFrom=-1;setAuto(back)}   // two levels down and nothing to show for it
+  else if(low&&QN>0){gFail[QN]=(gFail[QN]||0)+1;if(gFrom<0){gFrom=QN;gFromFps=fps}setAuto(QN-1)}
+  else if(fps>=hi&&QN<QMAX){if(++gGood>=10*3**Math.min(gFail[QN+1]||0,6))setAuto(QN+1)}
+  else gGood=0}
+// MZ.bench(seconds): frame pacing and renderer load, for tuning the ladder
+let BN=null;
+function bench(sec=5){return new Promise(res=>{const i=renderer.info;i.autoReset=false;i.reset();BN={g:[],j:[],s:[]};setTimeout(()=>{const b=BN;BN=null;i.autoReset=true;
+  const n=b.g.length||1,s=b.g.slice().sort((a,c)=>a-c),js=b.j.slice().sort((a,c)=>a-c),r1=v=>Math.round(v*10)/10,q=p=>r1(s[Math.min(n-1,Math.floor(n*p))]||0);
+  res({level:QN,auto:QMAN[cfg.q]===undefined,fps:r1(n/sec),gap50:q(.5),gap95:q(.95),gapMax:q(1),over100:s.filter(x=>x>100).length,js50:r1(js[n>>1]||0),js95:r1(js[Math.floor(n*.95)]||0),sim50:r1(b.s.sort((a,c)=>a-c)[b.s.length>>1]||0),calls:Math.round(i.render.calls/n),tris:Math.round(i.render.triangles/n),programs:i.programs.length,pr:PR,state})},sec*1000)})}
 let last=0,lastRaw=0;
 function frame(t){
-  requestAnimationFrame(frame);const dt=Math.min(.05,(t-last)/1000||0);last=t;
-  if(state==='play'){step(dt);hud(dt);govern(Math.min(.5,(t-lastRaw)/1000||0))}lastRaw=t;
-  if(W&&player)render(state==='play'?dt:0,t*.001,dt);
+  requestAnimationFrame(frame);const raw=Math.min(1,(t-lastRaw)/1000||0),dt=Math.min(.05,(t-last)/1000||0),t0=BN?performance.now():0;last=t;lastRaw=t;
+  if(state==='play'){step(dt);hud(dt)}const t1=BN?performance.now():0;
+  if(READY){render(state==='play'?dt:0,t*.001,dt);govern(raw)}
+  if(BN){BN.g.push(raw*1000);BN.j.push(performance.now()-t0);BN.s.push(t1-t0)}
 }
 function gameOver(){
   state='over';try{const b=JSON.parse(localStorage.getItem('malagaz2')||'{}');best={d:Math.max(b.d||0,day),k:Math.max(b.k||0,kills),r:Math.max(b.r||0,rescued)};localStorage.setItem('malagaz2',JSON.stringify(best))}catch(e){best={d:day,k:kills,r:rescued}}
@@ -2269,8 +2353,9 @@ const tap=(id,fn)=>{$(id).addEventListener('touchstart',e=>{e.preventDefault();f
 tap('bMelee',melee);tap('bUse',useKey);tap('use',useKey);if(!TOUCH)$('use').addEventListener('click',useKey);tap('bPush',shove);tap('bRel',startReload);tap('bSwap',swap);tap('bAim',()=>{input.aim=!input.aim});$('bPause').onclick=()=>pause(true);
 if(TOUCH){$('tb').style.display='grid';$('use').style.bottom='44%'}
 const toggleMap=()=>{mapBig=!mapBig;$('mini').classList.toggle('big',mapBig)};$('mini').addEventListener('click',toggleMap);
-const showCfg=()=>{$('sV').textContent=cfg.sens.toFixed(1)+'×';$('sI').textContent=cfg.inv?'INVERT Y: ON':'INVERT Y: OFF';try{localStorage.setItem('malagaz_cfg',JSON.stringify(cfg))}catch(e){}};
-$('sM').onclick=()=>{cfg.sens=clamp(Math.round((cfg.sens-.1)*10)/10,.3,3);showCfg()};$('sP').onclick=()=>{cfg.sens=clamp(Math.round((cfg.sens+.1)*10)/10,.3,3);showCfg()};$('sI').onclick=()=>{cfg.inv=!cfg.inv;showCfg()};showCfg();
+const showCfg=()=>{$('sV').textContent=cfg.sens.toFixed(1)+'×';$('sI').textContent=cfg.inv?'INVERT Y: ON':'INVERT Y: OFF';$('sQ').textContent='QUALITY: '+({low:'LOW',med:'MEDIUM',high:'HIGH'}[cfg.q]||'AUTO');saveCfg()};
+$('sM').onclick=()=>{cfg.sens=clamp(Math.round((cfg.sens-.1)*10)/10,.3,3);showCfg()};$('sP').onclick=()=>{cfg.sens=clamp(Math.round((cfg.sens+.1)*10)/10,.3,3);showCfg()};$('sI').onclick=()=>{cfg.inv=!cfg.inv;showCfg()};
+$('sQ').onclick=()=>{const o=['auto','low','med','high'];cfg.q=o[(o.indexOf(cfg.q)+1)%4];gFail.length=0;gGood=gWarm=gLow=0;gFrom=-1;gCap=TOUCH?30:60;if(READY)applyLevel(qStart());showCfg()};showCfg();
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)});
 
 /* ================= boot ================= */
@@ -2278,7 +2363,7 @@ let saved=null;
 $('go').onclick=async()=>{initAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(state==='pause'){pause(false);return}if(state==='loading')return;
   const sv=state==='menu'?saved:null,first=state==='menu'&&!sv;saved=null;state='loading';$('go').disabled=true;$('go').textContent='LOADING STREETS…';if(!first)lockPtr();
-  await Promise.all([resetGame(sv),first?story():0]);warm=0;state='play';if(first)setTimeout(()=>{if(state==='play')toast(TOUCH?'USE works on what is around you: bins, shutters, benches, cars, lamp posts, people':'E uses what is around you: bins, shutters, benches, cars, lamp posts, people',5200)},2500);$('ov').style.display='none';$('keys').style.display='';$('go').disabled=false;last=performance.now()};
+  await Promise.all([resetGame(sv),first?story():0]);gWarm=0;state='play';if(first)setTimeout(()=>{if(state==='play')toast(TOUCH?'USE works on what is around you: bins, shutters, benches, cars, lamp posts, people':'E uses what is around you: bins, shutters, benches, cars, lamp posts, people',5200)},2500);$('ov').style.display='none';$('keys').style.display='';$('go').disabled=false;last=performance.now()};
 // who you are and what is happening, in three short cards
 const STORY=[['MÁLAGA · 23 DEC · 21:50','Something came ashore at the port. You are an ambulance technician with a dead policeman’s pistol.']];
 function story(){return new Promise(res=>{const el=$('story'),h=$('stH'),p=$('stP'),n=$('stN');let i=0,done=false;
@@ -2292,6 +2377,9 @@ function boot(data){
   Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr])=>{TREE=tj;PROPS=pr;
     W=m;initWorld();buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildFx();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
+    // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
+    applyLevel(QMAX);try{if(POST)renderer.setRenderTarget(composer.renderTarget1);const pc=renderer.compileAsync(scene,cam);renderer.setRenderTarget(null);await pc}catch(e){renderer.setRenderTarget(null);console.error(e)}
+    render(0,performance.now()*.001,0);applyLevel(qStart());$('vig').style.display=POST?'none':'block';READY=true;
     $('go').disabled=false;$('go').textContent=saved?'CONTINUE':'ENTER THE ZONE';
   }).catch(e=>{$('go').textContent='FAILED TO LOAD';console.error(e&&e.stack||e)});
   requestAnimationFrame(frame);
@@ -2300,4 +2388,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,lampOff,fire,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,get quality(){return quality}}});
+Object.assign(window,{MZ:{notice,lampOff,fire,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,get quality(){return QN},get Q(){return Q}}});
