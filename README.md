@@ -92,6 +92,7 @@ index.html        page, HUD and start screen
 game.js           the whole game, one ES module
 world.json        roads, parks, water, names
 tiles/            buildings and terraces per 240 m tile
+favicon.svg       page icon (with PNG fallbacks: favicon-32.png, apple-touch-icon.png)
 people/           character meshes and textures
 models/           cars, trees, furniture, animation, ground textures
 lib/vendor.js     three.js bundle
