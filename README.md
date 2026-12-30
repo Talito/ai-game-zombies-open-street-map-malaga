@@ -22,7 +22,9 @@ Opening `index.html` straight from disk will not work, because the page fetches 
 
 To host it, turn on GitHub Pages for the `main` branch at the repository root. Every path in the page is relative, and `.nojekyll` is included so the files are served as they are.
 
-It needs WebGL 2. It runs on phones with a reduced crowd and lower render quality; a desktop GPU shows everything.
+It needs WebGL 2. It runs on phones with a reduced crowd and lower render quality; a strong desktop GPU shows everything.
+
+Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing, reflections, contact shadows, bloom and shadow detail step down on slower machines (a laptop with integrated graphics, say) and back up when there is headroom. The level it settles on is remembered. To fix it yourself, open **Controls** on the start screen and press **QUALITY** (Auto, Low, Medium, High).
 
 ## Controls
 
@@ -80,6 +82,7 @@ Head shots do three times the damage.
 ## How it is built
 
 - **Rendering** — [three.js](https://threejs.org) 0.170, bundled in `lib/vendor.js`. Crowds are GPU-skinned instanced meshes that share baked animation textures. Post-processing is a short chain: contact shadows, bloom and a colour grade.
+- **Performance** — quality is a ladder of levels in `game.js` (`QL`). A step changes only render-target sizes, which passes run and how much is drawn, never anything that makes a shader rebuild, so the game can move along it during play without stalling. Tiles are built a few milliseconds per frame as you walk. `MZ.bench(seconds)` in the browser console reports frame pacing, script time, draw calls and the current level.
 - **World data** — `world.json` holds the road graph, parks, water and names. `tiles/` holds building footprints, heights and terraces per tile. Both are produced by `tools/world/build_world.py`.
 - **Characters** — converted with Blender into compact binary files in `people/` (two levels of detail, a texture atlas, an alpha mask and a normal map each).
 - **Animation** — walking, running, falling and zombie motion cut from the CMU motion-capture database (`tools/mocap/`).
@@ -89,10 +92,10 @@ Head shots do three times the damage.
 
 ```
 index.html        page, HUD and start screen
+favicon.svg       page icon (with PNG fallbacks: favicon-32.png, apple-touch-icon.png)
 game.js           the whole game, one ES module
 world.json        roads, parks, water, names
 tiles/            buildings and terraces per 240 m tile
-favicon.svg       page icon (with PNG fallbacks: favicon-32.png, apple-touch-icon.png)
 people/           character meshes and textures
 models/           cars, trees, furniture, animation, ground textures
 lib/vendor.js     three.js bundle
