@@ -135,6 +135,22 @@ class Grid{
 }
 
 /* ================= renderer, night sky, post-processing ================= */
+// Air. three.js builds every lit shader from the same text blocks, so rewriting the fog blocks once, before anything compiles, gives every material
+// the same treatment (after Volta's `distant` and `hazeAt`, MIT): with distance things lose colour and drift toward the blue of the air before the
+// fog takes them, and the fog itself glows a little toward where the sun went down, so the far end of a street looking south-west is paler than one looking north.
+{const C=THREE.ShaderChunk;
+  C.fog_pars_vertex+='\n#ifdef USE_FOG\nvarying vec3 vFogPos;\n#endif';C.fog_vertex+='\n#ifdef USE_FOG\nvFogPos=mvPosition.xyz;\n#endif';C.fog_pars_fragment+='\n#ifdef USE_FOG\nvarying vec3 vFogPos;\n#endif';
+  C.fog_fragment=`#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+  #else
+    float fogFactor=smoothstep(fogNear,fogFar,vFogDepth);
+  #endif
+  {vec3 fd=normalize(vFogPos*mat3(viewMatrix));float fs=max(dot(normalize(vec3(fd.x,1e-4,fd.z)),vec3(-.821,0.,.571)),0.),away=1.-exp(-max(vFogDepth-35.,0.)/70.);
+   vec3 fc=fogColor+vec3(1.,.42,.14)*(pow(fs,5.)*.05+pow(fs,40.)*.09)*smoothstep(-.35,.1,fd.y);
+   gl_FragColor.rgb=mix(mix(gl_FragColor.rgb,vec3(dot(gl_FragColor.rgb,vec3(.3,.59,.11))),away*.65),vec3(.04,.062,.11),away*.42);
+   gl_FragColor.rgb=mix(gl_FragColor.rgb,fc,fogFactor);}
+#endif`}
 const canvas=$('c');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:TOUCH,powerPreference:'high-performance'});renderer.debug.checkShaderErrors=DEBUG;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
