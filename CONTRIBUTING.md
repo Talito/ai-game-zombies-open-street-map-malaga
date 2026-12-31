@@ -36,7 +36,7 @@ What we look for:
 - New models, textures, sounds or data need a row in [CREDITS.md](CREDITS.md) with their source and licence. The licence must allow redistributing the files, so no Mixamo or Ready Player Me characters.
 - No real brands, logos, copyrighted characters or likenesses of real people. Cars, shops and bars are generic or invented.
 
-There are no automated tests yet, so say in the PR what you tried.
+There is no automated test run. If you touch shooting or fighting, start a game, paste `tools/test/shots.js` into the browser console and call `shotTests()`: every line should say `ok`. Say in the PR what you tried.
 
 ## Licence
 

@@ -1076,7 +1076,9 @@ function turnBoneWorld(bone,q){bone.getWorldQuaternion(_wq);_wq.premultiply(q);b
 function aimBone(bone,child,dir){_a.setFromMatrixPosition(bone.matrixWorld);_b.setFromMatrixPosition(child.matrixWorld).sub(_a).normalize();_q.setFromUnitVectors(_b,dir);turnBoneWorld(bone,_q)}
 const rigBones=root=>{const B={};root.traverse(o=>{if(o.isBone||o.userData.bone){const n=o.name.replace(/^mixamorig:?/,'');B[n]=o}});return B};
 const PLAN=[['ZW','m_zombie',40,null],['ZI','m_sway',44,'zi'],['HR','m_run',24,null],['HI','m_idle',30,null],['HW','m_walk',32,null],['HP','m_run',24,'panic'],['HC','m_idle',16,'cower'],['HL','m_idle',12,'cling'],['ZL','m_limp',40,null],['HO','m_slow',36,'old'],['HS','m_idle',12,'sit'],
-  ['DB','m_fallB',30,null,2],['DF','m_idle',24,'dieF',1],['DS','m_idle',24,'dieS',1],['ZA','m_idle',16,'zatk'],['ZF','m_idle',20,'zfeed'],['HT','m_talk',48,null],['HF','m_phone',30,null],['HK','m_scared',30,null],['RB','m_riseB',44,null,2],['ZM','m_mummy',40,null],['HJ','m_jog',24,null],['SD','m_idle',40,'sitDrink'],['SE','m_idle',32,'sitEat'],['SC','m_talk',48,'legs'],['CA','m_idle',8,'aimP']];
+  ['DB','m_fallB',30,null,2],['DF','m_idle',24,'dieF',1],['DS','m_idle',24,'dieS',1],['ZA','m_idle',16,'zatk'],['ZF','m_idle',20,'zfeed'],['HT','m_talk',48,null],['HF','m_phone',30,null],['HK','m_scared',30,null],['RB','m_riseB',44,null,2],['ZM','m_mummy',40,null],['HJ','m_jog',24,null],['SD','m_idle',40,'sitDrink'],['SE','m_idle',32,'sitEat'],['SC','m_talk',48,'legs'],['CA','m_idle',8,'aimP'],
+  ['CG','m_idle',16,'lowReady'],['CF','m_idle',10,'aimKick',1],['PG','m_idle',16,'guard'],['PJ','m_idle',12,'jab',1],['PC','m_idle',12,'cross',1],['PH','m_idle',12,'hook',1],['PK','m_idle',14,'kick',1],['ZL1','m_idle',12,'swipeL',1],['ZR1','m_idle',12,'swipeR',1],['ZB1','m_idle',12,'biteP',1]];
+const GUNCLIP={CA:1,CG:1,CF:1},GHAND=[];   // GHAND: where the right hand is in every row of the gun clips, for each body, so a pistol can be put in it
 const SITC=['HS','SD','SE','SC'];
 const CLIPD={};   // per clip: metres covered in one cycle (so feet do not slide), and where a one-shot move ends up
 
@@ -1115,6 +1117,28 @@ function makeMods(RB){const X=new THREE.Vector3(1,0,0),Zx=new THREE.Vector3(0,0,
     zw(){_q.setFromAxisAngle(X,.3);turnBoneWorld(RB.Spine,_q);_q.setFromAxisAngle(Zx,.22);turnBoneWorld(RB.Head,_q);_q.setFromAxisAngle(X,.25);turnBoneWorld(RB.Head,_q);
       aimBone(RB.LeftArm,RB.LeftForeArm,V3(.22,-.28,1));aimBone(RB.LeftForeArm,RB.LeftHand,V3(.05,-.12,1));aimBone(RB.RightArm,RB.RightForeArm,V3(-.3,-.62,1));aimBone(RB.RightForeArm,RB.RightHand,V3(-.1,-.3,1))},
     aimP(){aimBone(RB.RightArm,RB.RightForeArm,V3(-.14,-.1,1));aimBone(RB.RightForeArm,RB.RightHand,V3(.06,.02,1));aimBone(RB.LeftArm,RB.LeftForeArm,V3(.34,-.3,1));aimBone(RB.LeftForeArm,RB.LeftHand,V3(-.55,.14,1))},   // two hands on a pistol
+    lowReady(){this.stance(1);aimBone(RB.RightArm,RB.RightForeArm,V3(-.12,-1,.22));aimBone(RB.RightForeArm,RB.RightHand,V3(.3,-.62,.8));aimBone(RB.LeftArm,RB.LeftForeArm,V3(.2,-1,.25));aimBone(RB.LeftForeArm,RB.LeftHand,V3(-.5,-.55,.8))},   // both hands on it, pointing at the ground
+    aimKick(f){const k=Math.min(1,f*9)*(1-f)*(1-f);_q.setFromAxisAngle(X,-.16*k);turnBoneWorld(RB.Spine,_q);aimBone(RB.RightArm,RB.RightForeArm,V3(-.14,-.1+.3*k,1));aimBone(RB.RightForeArm,RB.RightHand,V3(.06,.02+.75*k,1-.2*k));aimBone(RB.LeftArm,RB.LeftForeArm,V3(.34,-.3+.3*k,1));aimBone(RB.LeftForeArm,RB.LeftHand,V3(-.55,.14+.6*k,1-.2*k))},
+    // blows. ext(): 0 at rest, a little negative while winding up, 1 at full reach at 42% of the clip, which is when the damage lands
+    ext(f){return f<.2?-.35*Math.sin(f/.2*1.571):f<.42?-.35+1.35*Math.pow((f-.2)/.22,1.6):f<.52?1:Math.pow(1-(f-.52)/.48,1.5)},
+    stance(w){const fy=()=>Math.min(_a.setFromMatrixPosition(RB.LeftFoot.matrixWorld).y,_b.setFromMatrixPosition(RB.RightFoot.matrixWorld).y),f0=fy();aimW(RB.LeftUpLeg,RB.LeftLeg,V3(.14,-1,.36),w);aimW(RB.LeftLeg,RB.LeftFoot,V3(.03,-1,-.12),w);aimW(RB.RightUpLeg,RB.RightLeg,V3(-.16,-1,-.08),w);aimW(RB.RightLeg,RB.RightFoot,V3(-.05,-1,-.42),w);
+      const dy=fy()-f0;_a.setFromMatrixPosition(RB.Hips.matrixWorld);_a.y-=dy;RB.Hips.parent.worldToLocal(_a);RB.Hips.position.copy(_a);RB.Hips.updateMatrixWorld(true)},   // feet back on the ground
+    turnUp(a,lean){_q.setFromAxisAngle(Y,a);turnBoneWorld(RB.Spine,_q);if(lean){_q.setFromAxisAngle(X,lean);turnBoneWorld(RB.Spine,_q)}_q.setFromAxisAngle(Y,-a*.8);turnBoneWorld(RB.Neck,_q)},
+    fists(l,r,L,R){const m=(a,b,t)=>V3(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t);   // each arm goes from the guard toward the blow by l or r
+      aimBone(RB.LeftArm,RB.LeftForeArm,m([.3,-.8,.45],L?L[0]:[0,0,0],L?l:0));aimBone(RB.LeftForeArm,RB.LeftHand,m([-.18,.8,.6],L?L[1]:[0,0,0],L?l:0));
+      aimBone(RB.RightArm,RB.RightForeArm,m([-.3,-.85,.35],R?R[0]:[0,0,0],R?r:0));aimBone(RB.RightForeArm,RB.RightHand,m([.2,.85,.5],R?R[1]:[0,0,0],R?r:0))},
+    guard(f){this.stance(1);const b=Math.sin(f*6.283);this.turnUp(.25+.05*b,.1+.03*b);this.fists(0,0)},
+    jab(f){const e=this.ext(f);this.stance(1);this.turnUp(.25-.6*e,.1+.12*e);this.fists(e,0,[[.1,.02,1],[-.04,.06,1]])},
+    cross(f){const e=this.ext(f);this.stance(1);this.turnUp(.25+.5*e,.1+.2*e);this.fists(0,e,null,[[-.05,.02,1],[.1,.08,1]])},
+    hook(f){const e=this.ext(f);this.stance(1);this.turnUp(.1+1.05*e,.12+.1*e);this.fists(0,e,null,[[-.75,.05,.8],[.75,.12,.7]])},
+    kick(f){const e=Math.max(0,this.ext(f)),c=clamp(f/.25,0,1)*(1-clamp((f-.7)/.3,0,1));this.stance(1);this.turnUp(.2,.08-.42*e);this.fists(0,0);aimW(RB.RightUpLeg,RB.RightLeg,V3(-.08,-.45+.4*e,1),c);aimW(RB.RightLeg,RB.RightFoot,V3(0,-1+1.02*e,-.15+1.15*e),c)},
+    // the infected: one arm raked across, or both hands grabbing and the teeth going in
+    swipe(f,s){const e=this.ext(f),w=clamp(-e/.35,0,1),r=Math.max(0,e);this.stance(.6);this.turnUp(-s*(.45*r-.4*w),.22+.35*r);_q.setFromAxisAngle(X,-.3-.1*r);turnBoneWorld(RB.Head,_q);
+      const A=s>0?[RB.LeftArm,RB.LeftForeArm,RB.LeftHand]:[RB.RightArm,RB.RightForeArm,RB.RightHand],O=s>0?[RB.RightArm,RB.RightForeArm,RB.RightHand]:[RB.LeftArm,RB.LeftForeArm,RB.LeftHand];
+      aimBone(A[0],A[1],V3(s*(.35+.4*w-.45*r),.05+.8*w-.15*r,1-.7*w));aimBone(A[1],A[2],V3(s*(.05-.55*r),.2+.75*w-.6*r,1-.6*w));aimBone(O[0],O[1],V3(-s*.3,-.35,1));aimBone(O[1],O[2],V3(s*.1,.1,1))},
+    swipeL(f){this.swipe(f,1)},swipeR(f){this.swipe(f,-1)},
+    biteP(f){const e=this.ext(f),r=Math.max(0,e);this.stance(.8);_q.setFromAxisAngle(X,.12+.6*e);turnBoneWorld(RB.Spine,_q);_q.setFromAxisAngle(X,-.55+.35*r);turnBoneWorld(RB.Head,_q);
+      aimBone(RB.LeftArm,RB.LeftForeArm,V3(.4,.05-.2*r,1));aimBone(RB.LeftForeArm,RB.LeftHand,V3(-.1-.5*r,.15-.1*r,1-.5*r));aimBone(RB.RightArm,RB.RightForeArm,V3(-.4,.05-.2*r,1));aimBone(RB.RightForeArm,RB.RightHand,V3(.1+.5*r,.15-.1*r,1-.5*r))},
     zi(){_q.setFromAxisAngle(X,.36);turnBoneWorld(RB.Spine,_q);_q.setFromAxisAngle(Zx,.3);turnBoneWorld(RB.Head,_q);_q.setFromAxisAngle(X,.4);turnBoneWorld(RB.Head,_q)},
     cower(){const fy=()=>Math.min(_a.setFromMatrixPosition(RB.LeftFoot.matrixWorld).y,_b.setFromMatrixPosition(RB.RightFoot.matrixWorld).y),f0=fy();   // squat with the arms over the head
       aimBone(RB.LeftUpLeg,RB.LeftLeg,V3(.2,-.2,1));aimBone(RB.LeftLeg,RB.LeftFoot,V3(.05,-1,-.4));aimBone(RB.RightUpLeg,RB.RightLeg,V3(-.2,-.2,1));aimBone(RB.RightLeg,RB.RightFoot,V3(-.05,-1,-.4));
@@ -1255,7 +1279,7 @@ function buildCharacters(mo,ppl){
       for(let k=0;k<TS.length;k++){const T=TS[k];
         for(let b=0;b<nB;b++){const o=T.bn[b],nm=names[b];wq[b].copy(sq[b]).multiply(T.sInv[nm]).multiply(T.tRest[nm]);o.quaternion.copy(_pq.copy(par[b]<0?T.root.quaternion:wq[par[b]]).invert().multiply(wq[b]));
           if(b===0)o.position.copy(_a.copy(sh).sub(T.sHip).multiplyScalar(T.ratio).add(T.tHip).applyMatrix4(T.rootI))}
-        T.root.updateMatrixWorld(true);T.skel.update();datas[k].set(T.skel.boneMatrices,row*nB*16)}
+        T.root.updateMatrixWorld(true);T.skel.update();datas[k].set(T.skel.boneMatrices,row*nB*16);if(GUNCLIP[key]){_a.setFromMatrixPosition(T.RB.RightHand.matrixWorld);(T.gh||(T.gh=new Float32Array(rows*3))).set([_a.x,_a.y,_a.z],row*3)}}
       row++}}
     const dec=(buf,off,m)=>{const nV=m.nV,nI=m.nI,p16=new Int16Array(buf,off,nV*3),u16=new Uint16Array(buf,off+nV*6,nV*2),ix=new Uint16Array(buf,off+nV*10,nI);let o=off+nV*10+nI*2;
       const n8=new Int8Array(buf,o,nV*3),pt=new Uint8Array(buf,o+nV*3,nV),ji=new Uint8Array(buf,o+nV*4,nV*4),jw=new Uint8Array(buf,o+nV*8,nV*4),c8=new Uint8Array(buf,o+nV*12,nV*3);o+=nV*15;if(o%2)o++;
@@ -1264,7 +1288,7 @@ function buildCharacters(mo,ppl){
       const mp=tl.load('people/'+m.id+'.jpg');mp.flipY=false;mp.colorSpace=THREE.SRGBColorSpace;mp.anisotropy=4;const opt={roughness:.78,map:mp};
       if(m.a){const am=tl.load('people/'+m.id+'a.png');am.flipY=false;opt.alphaMap=am;opt.alphaTest=.5}
       if(m.n&&!TOUCH){const nm=tl.load('people/'+m.id+'n.jpg');nm.flipY=false;opt.normalMap=nm}
-      const rb=rigs.length;rigs.push(makeRig(tex,hi.o,lo2.o,opt,true,T.headY,T.front,headInfo(T.skel),partMeans(hi.raw),new THREE.Vector2(1,m.tt||0)));RSC[rb]=m.sc||1;
+      const rb=rigs.length;rigs.push(makeRig(tex,hi.o,lo2.o,opt,true,T.headY,T.front,headInfo(T.skel),partMeans(hi.raw),new THREE.Vector2(1,m.tt||0)));RSC[rb]=m.sc||1;GHAND[rb]=T.gh;
       if(m.id.startsWith('pol'))COPB.push(rb);for(const a of m.ages)(BODY[m.sex*8+a]=BODY[m.sex*8+a]||[]).push({rb,w:m.w})});
     if(ppl.hero){const m=ppl.hero.meta,o=dec(ppl.hero.buf,0,m.hi).o;o.col=new Float32Array(o.pos.length).fill(1);delete o.pt;heroJ=mkJ(m);heroCh=o;const mp=tl.load('people/hero.jpg');mp.flipY=false;mp.colorSpace=THREE.SRGBColorSpace;mp.anisotropy=8;heroOpt={vertexColors:true,roughness:.8,map:mp};{const nm=tl.load('people/heron.jpg');nm.flipY=false;nm.anisotropy=8;heroOpt.normalMap=nm}
       if(m.a){const am=tl.load('people/heroa.png');am.flipY=false;heroOpt.alphaMap=am;heroOpt.alphaTest=.5}}
@@ -1294,7 +1318,10 @@ function buildCharacters(mo,ppl){
   const gMach=new THREE.Group();{const bl=new THREE.Mesh(new THREE.BoxGeometry(.006,.05,.46),lit(new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:.3,metalness:.9})));bl.position.set(0,.01,.3);const hd=new THREE.Mesh(new THREE.BoxGeometry(.026,.032,.13),gm);hd.position.set(0,0,0);gMach.add(bl,hd);gMach.visible=false}
   gun.add(gLong,gPistol,gMach);gun.userData={gLong,gPistol,gMach};scene.add(gun);
   const mf=new THREE.Mesh(new THREE.PlaneGeometry(.7,.7),new THREE.MeshBasicMaterial({color:new THREE.Color(8,5,1.5),transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
-    map:(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),gr=x.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'rgba(255,200,90,.8)');gr.addColorStop(1,'rgba(255,120,0,0)');x.fillStyle=gr;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})()}));scene.add(mf);
+    map:(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),gr=x.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'rgba(255,200,90,.85)');gr.addColorStop(1,'rgba(255,120,0,0)');x.fillStyle=gr;
+      x.translate(32,32);x.beginPath();for(let i=0;i<14;i++){const a=i/14*6.283,r=i%2?8:[31,20,27,17,30,22,25][i>>1];x.lineTo(Math.cos(a)*r,Math.sin(a)*r)}x.closePath();x.translate(-32,-32);x.fill();x.globalAlpha=.5;x.beginPath();x.arc(32,32,15,0,7);x.fill();return new THREE.CanvasTexture(c)})()}));scene.add(mf);
+  for(let i=0;i<8;i++){const m=new THREE.Mesh(mf.geometry,mf.material.clone());m.visible=false;scene.add(m);flashes.push(m)}
+  brassM=new THREE.InstancedMesh(new THREE.BoxGeometry(.014,.014,.04),new THREE.MeshStandardMaterial({color:0xd9a441,roughness:.35,metalness:.6,emissive:0x4a3208}),BRN);brassM.frustumCulled=false;brassM.count=0;scene.add(brassM);
   const laser=new THREE.Mesh(new THREE.BoxGeometry(.012,.012,1).translate(0,0,.5),new THREE.MeshBasicMaterial({color:new THREE.Color(5,.25,.2),transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false}));laser.visible=false;scene.add(laser);
   const dot=new THREE.Mesh(new THREE.SphereGeometry(.035,8,6),new THREE.MeshBasicMaterial({color:new THREE.Color(9,.4,.3)}));dot.visible=false;scene.add(dot);
   player={holder,mix:pmix,acts,B:T.RB,retarget,pack,gun,mf,laser,dot,w:{idle:1,walk:0,run:0},mods:makeMods(T.RB),vw:CLIPD.m_walk.dist/CLIPD.m_walk.dur,vr:CLIPD.m_run.dist/CLIPD.m_run.dur};
@@ -1304,8 +1331,9 @@ function buildCharacters(mo,ppl){
   CARRY.bag=new THREE.InstancedMesh(bagG,furnMatI,260);CARRY.phone=new THREE.InstancedMesh(new THREE.BoxGeometry(.075,.14,.012),new THREE.MeshBasicMaterial({color:new THREE.Color(1.6,2.1,3)}),200);
   CARRY.drop=new THREE.InstancedMesh(bagG,furnMatI,90);{const sg=new THREE.SphereGeometry(.05,8,6);sg.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(sg.attributes.position.count*3).fill(1),3));CARRY.fruit=new THREE.InstancedMesh(sg,furnMatI,450)}
   for(const k of['drop','fruit']){const m=CARRY[k];for(let i=0;i<m.count;i++){m.setMatrixAt(i,hide());m.setColorAt(i,new THREE.Color(1,1,1))}}
+  CARRY.gun=new THREE.InstancedMesh(toGeo(mergeGeo([[UBOX,TM(0,.034,.08,0,.034,.04,.21),[1,1,1]],[UBOX,TM(0,.006,.06,0,.03,.024,.14),[.7,.7,.7]],[UBOX,TM(0,-.05,-.012,0,.032,.11,.046,.25),[.6,.6,.6]]])),furnMatI,24);CARRY.gun.setColorAt(0,_c.setRGB(.05,.05,.055));for(let i=1;i<24;i++)CARRY.gun.setColorAt(i,_c);CARRY.gun.count0=24;
   CARRY.bag.count0=260;CARRY.phone.count0=200;
-  for(const k in CARRY){const m=CARRY[k];m.frustumCulled=false;m.castShadow=k!=='phone';m.userData.sd=m.castShadow?1:0;if(k==='bag'||k==='phone'){m.count=0;if(k==='bag')m.setColorAt(0,new THREE.Color(1,1,1))}scene.add(m)}
+  for(const k in CARRY){const m=CARRY[k];m.frustumCulled=false;m.castShadow=k!=='phone';m.userData.sd=m.castShadow?1:0;if(k==='bag'||k==='phone'||k==='gun'){m.count=0;if(k==='bag')m.setColorAt(0,new THREE.Color(1,1,1))}scene.add(m)}
 }
 const CARRY={},bags=[];let dropI=0,fruitI=0;const _d=new THREE.Object3D(),_c=new THREE.Color();
 function dropBag(q){ // the shopping hits the ground and scatters
@@ -1336,7 +1364,8 @@ function buildFx(){
    points=new THREE.Points(g,new THREE.PointsMaterial({size:.13,map:new THREE.CanvasTexture(c),vertexColors:true,transparent:true,opacity:.9,depthWrite:false}))}
   {const c=document.createElement('canvas');c.width=64;c.height=128;const x=c.getContext('2d');x.translate(32,92);x.scale(1,2.6);const gr=x.createRadialGradient(0,0,0,0,-4,30);gr.addColorStop(0,'rgba(255,250,210,1)');gr.addColorStop(.25,'rgba(255,190,70,.9)');gr.addColorStop(.6,'rgba(255,90,20,.45)');gr.addColorStop(1,'rgba(200,30,0,0)');x.fillStyle=gr;x.beginPath();x.arc(0,0,30,0,7);x.fill();
    const ft=new THREE.CanvasTexture(c);ft.colorSpace=THREE.SRGBColorSpace;for(let i=0;i<10;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:ft,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:false,color:new THREE.Color(1.6,1.3,1)}));s.visible=false;s.center.set(.5,.12);scene.add(s);flames.push(s)}}points.frustumCulled=false;scene.add(points);
-  for(let i=0;i<16;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(.018,.018,1).translate(0,0,.5),new THREE.MeshBasicMaterial({color:new THREE.Color(6,4.5,2),transparent:true,opacity:0}));m.visible=false;scene.add(m);tracers.push(m)}
+  {const tg=new THREE.BoxGeometry(.022,.022,1).translate(0,0,.5),mk=(c,o)=>{const m=new THREE.Mesh(tg,new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,blending:THREE.AdditiveBlending,depthWrite:false}));m.visible=false;scene.add(m);return m};
+   for(let i=0;i<40;i++)tracers.push({m:mk(new THREE.Color(7,5,2.2),1),w:mk(new THREE.Color(.9,.75,.5),0),a:new THREE.Vector3(),d:new THREE.Vector3(),l:0,t:9})}
   const cg=new THREE.PlaneGeometry(5,5);cg.rotateX(-Math.PI/2);cg.setAttribute('cell',new THREE.InstancedBufferAttribute(new Float32Array(DEC),1));
   const sp=new THREE.TextureLoader().load('models/splat.png'),dm=new THREE.MeshStandardMaterial({color:0xffffff,map:sp,roughness:.1,metalness:0,transparent:true,opacity:.94,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
   dm.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float cell;').replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=(vMapUv+vec2(mod(cell,4.),floor(cell/4.)))*vec2(.25,.5);')};   // each stain picks one of eight shapes from the atlas
@@ -1347,7 +1376,7 @@ function buildFx(){
 }
 const flames=[];
 function part(x,y,z,vx,vy,vz,life,type){const i=pHead;pHead=(pHead+1)%PN;pPos[i*3]=x;pPos[i*3+1]=y;pPos[i*3+2]=z;pVel[i*3]=vx;pVel[i*3+1]=vy;pVel[i*3+2]=vz;pLife[i]=life;pType[i]=type;
-  const c=type===0?[.3,.006,.006]:type===1?[5,3.5,1]:type===2?[6,2,.3]:type===3?[.05,.05,.05]:type===5?[7,1.9,.25]:[.3,2.5,.6];pCol[i*3]=c[0];pCol[i*3+1]=c[1];pCol[i*3+2]=c[2]}
+  const c=type===0?[.3,.006,.006]:type===1?[5,3.5,1]:type===2?[6,2,.3]:type===3?[.05,.05,.05]:type===5?[7,1.9,.25]:type===7?[.2,.19,.18]:[.3,2.5,.6];pCol[i*3]=c[0];pCol[i*3+1]=c[1];pCol[i*3+2]=c[2]}
 function burst(x,y,z,n,type,sp,up,life){for(let i=0;i<n;i++){const a=rnd(6.283),s=rnd(sp);part(x,y,z,Math.cos(a)*s,rnd(up*.2,up),Math.sin(a)*s,rnd(life*.5,life),type)}}
 function updFx(dt){
   for(let i=0;i<PN;i++){if(pLife[i]<=0)continue;pLife[i]-=dt;const j=i*3;if(pLife[i]<=0){pPos[j+1]=-999;continue}
@@ -1356,7 +1385,23 @@ function updFx(dt){
     if(t===2){pCol[j]*=.97;pCol[j+1]*=.93;pCol[j+2]*=.88}else if(t===5){pCol[j]*=.988;pCol[j+1]*=.975;pVel[j]+=rnd(-1,1)*dt*2.5;pVel[j+2]+=rnd(-1,1)*dt*2.5;pVel[j+1]-=1.05*dt}}
   points.geometry.attributes.position.needsUpdate=true;points.geometry.attributes.color.needsUpdate=true;
 }
-function tracer(a,b){const m=tracers[trI];trI=(trI+1)%tracers.length;m.position.copy(a);m.lookAt(b);m.scale.z=Math.max(.3,a.distanceTo(b));m.material.opacity=.9;m.visible=true}
+// a round in flight: a short bright streak runs from the muzzle to where it lands, and leaves a faint line behind it for a moment
+const BSPD=300,BLEN=5;
+function tracer(a,b){const t=tracers[trI];trI=(trI+1)%tracers.length;t.a.copy(a);t.d.copy(b).sub(a);t.l=t.d.length();if(t.l<.2){t.t=9;return}t.d.multiplyScalar(1/t.l);t.t=.006;t.m.position.copy(a);t.m.lookAt(b);t.w.position.copy(a);t.w.quaternion.copy(t.m.quaternion);t.m.visible=t.w.visible=false}
+function updTracers(dt){for(const t of tracers){if(t.t>1)continue;const h=Math.min(t.l,t.t*BSPD),b=Math.max(0,t.t*BSPD-BLEN);t.m.visible=b<t.l;if(t.m.visible){t.m.position.copy(t.a).addScaledVector(t.d,b);t.m.scale.set(1,1,Math.max(.1,h-b))}
+    const o=.2*(1-t.t/(.1+t.l/BSPD));t.w.visible=o>0;if(o>0){t.w.scale.set(.5,.5,h);t.w.material.opacity=o}t.t=o<=0&&!t.m.visible?9:t.t+dt}}
+const flashes=[],BRN=32,br=[];let flI=0,brI=0,brassM;for(let i=0;i<BRN;i++)br.push({x:0,y:0,z:0,vx:0,vy:0,vz:0,a:0,t:0});
+function gunFlash(x,y,z){const m=flashes[flI];flI=(flI+1)%flashes.length;m.position.set(x,y,z);m.scale.setScalar(rnd(.6,1));m.userData.r=rnd(6);m.material.opacity=1;m.visible=true}
+// smoke from the barrel, and the case thrown out to the right
+function muzzleFx(x,y,z,ux,uz,big){for(let i=0;i<(big?5:2);i++)part(x+ux*.1,y,z+uz*.1,ux*rnd(.4,1.6)+rnd(-.2,.2),rnd(.1,.5),uz*rnd(.4,1.6)+rnd(-.2,.2),rnd(.2,.45),7);for(let i=0;i<(big?7:2);i++)part(x,y,z,ux*rnd(5,11)+rnd(-1.5,1.5),rnd(-.5,1.8),uz*rnd(5,11)+rnd(-1.5,1.5),rnd(.04,.12),1);
+  const b=br[brI];brI=(brI+1)%BRN;b.x=x-ux*.35;b.y=y+.03;b.z=z-uz*.35;b.vx=-uz*rnd(1.2,2.2);b.vy=rnd(1.4,2.4);b.vz=ux*rnd(1.2,2.2);b.a=rnd(6);b.t=2.5}
+function updGunFx(dt){updTracers(dt);for(const m of flashes)if(m.visible){m.quaternion.copy(cam.quaternion);m.rotateZ(m.userData.r);m.material.opacity*=Math.exp(-28*dt);if(m.material.opacity<.03)m.visible=false}
+  let n=0;for(const b of br){if(b.t<=0)continue;b.t-=dt;if(b.y>.13||b.vy>0){b.vy-=12*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.a+=dt*22;if(b.y<.13){b.y=.13;b.vy=b.vy<-1.2?-b.vy*.35:0;b.vx*=.4;b.vz*=.4}}_d.position.set(b.x,b.y,b.z);_d.rotation.set(b.a*.7,b.a,0);_d.scale.set(1,1,1);_d.updateMatrix();brassM.setMatrixAt(n++,_d.matrix)}
+  brassM.count=n;brassM.visible=n>0;if(n)brassM.instanceMatrix.needsUpdate=true}
+// where a round lands on something hard: sparks and dust come back the way it came
+function impact(x,y,z,ux,uz,metal){for(let i=0;i<(metal?7:4);i++)part(x-ux*.05,y,z-uz*.05,-ux*rnd(1,4.5)+rnd(-1.6,1.6),rnd(.3,3),-uz*rnd(1,4.5)+rnd(-1.6,1.6),rnd(.12,.35),1);for(let i=0;i<3;i++)part(x-ux*.1,y,z-uz*.1,-ux*rnd(.2,1)+rnd(-.3,.3),rnd(.1,.7),-uz*rnd(.2,1)+rnd(-.3,.3),rnd(.3,.7),7)}
+// blood: most of it leaves with the bullet, a little comes back
+function gore(x,y,z,ux,uz,n){for(let i=0;i<n;i++){const k=i%4?rnd(1,3.8):-rnd(.4,1.4);part(x+ux*.15,y,z+uz*.15,ux*k+rnd(-.7,.7),rnd(.1,1.9),uz*k+rnd(-.7,.7),rnd(.3,.65),0)}}
 function decal(x,z,r,hexc){dd.position.set(x,.11+decI*.0002,z);dd.scale.set(r*rnd(.8,1.3),1,r*rnd(.8,1.3));dd.rotation.y=rnd(6);dd.updateMatrix();decals.setMatrixAt(decI,dd.matrix);decals.setColorAt(decI,dcol.set(hexc));{const ca=decals.geometry.attributes.cell;ca.array[decI]=rnd(8)|0;ca.needsUpdate=true}decI=(decI+1)%DEC;decals.instanceMatrix.needsUpdate=true;decals.instanceColor.needsUpdate=true}
 
 /* ================= audio ================= */
@@ -1378,9 +1423,9 @@ const sfx={pistol(){noise(.14,2600,.5);tone(190,50,.09,.35,'square')},shotgun(){
   scream(v){if(screamT>0)return;screamT=.35;scream2(.085*v)}};
 
 /* ================= game state ================= */
-const WEAP=[{n:'PISTOLA',dmg:42,rate:.24,mag:15,rel:1.1,hip:.03,ads:.004,pel:1,cost:1,snd:'pistol',auto:false,pierce:1,loud:70,kick:.014},
-            {n:'ESCOPETA',dmg:34,rate:.8,mag:7,rel:1.9,hip:.11,ads:.075,pel:9,cost:2,snd:'shotgun',auto:false,pierce:2,loud:110,kick:.06},
-            {n:'FUSIL',dmg:46,rate:.1,mag:30,rel:1.7,hip:.04,ads:.009,pel:1,cost:1,snd:'rifle',auto:true,pierce:2,loud:90,kick:.01}];
+const WEAP=[{n:'PISTOLA',dmg:42,rate:.24,mag:15,rel:1.1,hip:.03,ads:.004,pel:1,cost:1,snd:'pistol',auto:false,loud:70,kick:.014},
+            {n:'ESCOPETA',dmg:34,rate:.8,mag:7,rel:1.9,hip:.11,ads:.075,pel:9,cost:2,snd:'shotgun',auto:false,loud:110,kick:.06},
+            {n:'FUSIL',dmg:46,rate:.1,mag:30,rel:1.7,hip:.04,ads:.009,pel:1,cost:1,snd:'rifle',auto:true,loud:90,kick:.01}];
 const P={x:0,z:0,yaw:Math.PI,pitch:0,hp:100,st:100,w:0,unl:1,mags:[15,7,30],ammo:15,cd:0,rel:0,hurtT:0,melee:0,mcd:0,grab:0,moving:0,speed:0,followers:0,aimK:0,side:1,rec:0,bloom:0,by:Math.PI,turn:0,stepT:0,sit:null,sitT:0,cl:0,pole:null,car:null,hid:false,act:null,byaw:0,bottles:0,rep:0,ox:0,oz:0};
 let zombies=[],people=[],pickups=[],drop=null,kills=0,rescued=0,day=1,tday=.1,state='menu',shake=0,flowT=0,spawnT=0,nameT=0,groanT=0,tileT=0,emT=0,best={d:0,k:0},frameN=0,hitT=0,hitHead=false;
 const CYCLE=360;
@@ -1614,11 +1659,17 @@ function notice(q,d){
 }
 function alertNear(x,z,R,t,quiet){const R2=R*R;for(const zb of zombies){if(zb.dead)continue;const d2=(zb.x-x)**2+(zb.z-z)**2;if(d2<R2&&zb.alert<t)zb.alert=t*(1-.5*d2/R2)}
   if(!quiet)evt(x,z,R*.6,t>=40?2.2:t>=30?1:.3,'bang')}
-function hurtZ(z,d,nx,nz,kb,head){
-  if(z.dead)return;z.hp-=d;z.kx+=nx*kb/z.s;z.kz+=nz*kb/z.s;z.alert=Math.max(z.alert,30);z.hit=.3;burst(z.x,(head?1.65:1.3)*z.s,z.z,head?12:6,0,2,2.4,.6);
+function hurtZ(z,d,nx,nz,kb,head,at){   // at: the point a bullet went in, if it was a bullet
+  if(z.dead)return;z.hp-=d;z.kx+=nx*kb/z.s;z.kz+=nz*kb/z.s;z.alert=Math.max(z.alert,30);z.hit=.3;if(at)gore(at.x,at.y,at.z,nx,nz,head?14:8);else burst(z.x,(head?1.65:1.3)*z.s,z.z,head?12:6,0,2,2.4,.6);
   if(z.hp<=0){z.dead=true;z.gone=24;kills++;z.kx*=.45;z.kz*=.45;   // it drops away from the shot: mostly onto its back, sometimes spinning onto its side, sometimes pitching forward
     if(z.rise>.05&&(z.dk!=='DB'||z.rise>.5)){z.fall=z.dk==='DB'?1:clamp(z.rise,0,1);z.rise=0}else{z.rise=0;const r=Math.random();z.fall=0;z.dk=r<.55?'DB':r<.8?'DS':'DF';z.yaw=z.dk==='DF'?Math.atan2(nx,nz):Math.atan2(-nx,-nz)}decal(z.x+nx*.6,z.z+nz*.6,rnd(.45,.9),0x3a0404);burst(z.x,1.3,z.z,10,0,2.6,3.2,.8);hitHead=hitHead||!!head;hitT=.22}
 }
+// a blow or a shot from somebody else: it does not count as yours
+function npcHurt(z,d,nx,nz,kb,head,at){const k=kills,t=hitT,h=hitHead;hurtZ(z,d,nx,nz,kb,head,at);kills=k;hitT=t;hitHead=h}
+/* blows: startAt() picks a move, tickAt() says when it connects. The one who throws it then checks whether the target is still in reach */
+const ATK={PJ:.4,PC:.48,PH:.54,PK:.66,ZL1:.7,ZR1:.7,ZB1:.8},FISTS=['PJ','PC','PJ','PH','PK','PC'],CLAWS=['ZL1','ZR1','ZB1','ZR1','ZL1'],HITF=.42;
+function startAt(e,L,max){const k=L[rnd(L.length)|0];e.at={k,t:0,d:Math.min(ATK[k],max||9),hit:false}}
+function tickAt(e,dt){const a=e.at;a.t+=dt/a.d;const c=!a.hit&&a.t>=HITF;if(c)a.hit=true;if(a.t>=1)e.at=null;return c}
 function hurtP(d){if(state!=='play')return;P.hp-=d;P.hurtT=1;sfx.hurt();shake=Math.max(shake,.1);if(P.hp<=0){P.hp=0;gameOver()}}
 function explode(x,z,R,dmg){
   sfx.boom();shake=Math.max(shake,clamp(.5-Math.hypot(x-P.x,z-P.z)/60,0,.45));alertNear(x,z,170,40);
@@ -1747,8 +1798,33 @@ function useDone(T){const o=T.o,r=Math.random();
       else if(!w&&r<.5)heal(10,'A packet of biscuits by the till');else toast('Nothing here you can use',1600)}break;
   }USE.tgt=null}
 
+/* ---------- one test for everything that flies: the first thing in the way takes it ---------- */
+// the space a body fills in the posture it is in: an upright cylinder from y to y+h, and the height above which it is the head
+const BB={y:0,h:0,r:0,hd:0};
+function bodyBox(e,zb){const s=e.s||1;BB.y=e.cl>0?e.cl:e.vy||0;BB.r=(zb?.42:.32)*s;let h=1.78,hd=99;
+  if(zb){h=1.92;hd=1.47;if(e.rise>0){h=mix(1.8,.5,Math.min(1,e.rise*1.5));hd=99}else if(e.feed>0){h=1.2;hd=.85}}else if(e.pose===2)h=1.35;else if(e.pose===1)h=1.12;
+  BB.h=h*s;BB.hd=BB.y+hd*s;return BB}
+const mkHit=()=>({t:0,kind:'',e:null,head:false,x:0,y:0,z:0}),SH=mkHit(),AH=mkHit(),PH=[];for(let i=0;i<12;i++)PH.push(mkHit());
+let C0=0,CB=0;   // the stretch of the ray still open, in metres along the ground
+// distance along the ray at which it enters an upright cylinder, or -1. Nothing whose middle is behind the start counts
+function enterCyl(rx,rz,dx,dz,sl,oy,r,y0,h){const m=rx*dx+rz*dz;if(m<C0||m-r>CB)return-1;const c=rx*dz-rz*dx,q=r*r-c*c;if(q<=0)return-1;const w=Math.sqrt(q);let a=Math.max(C0,m-w),b=m+w;
+  const ya=oy+sl*a;if(ya>y0+h){if(sl>=0)return-1;a=(y0+h-oy)/sl}else if(ya<y0){if(sl<=0)return-1;a=(y0-oy)/sl}
+  return a<=b&&a<CB?a:-1}
+// a shotgun sends nine rounds nearly the same way: pick out what is in that cone once (k: its slope), then test each pellet against that
+const NEAR={p:[],z:[],q:[],a:[]};
+function gather(ox,oz,dx,dz,k){const f=(L,O)=>{O.length=0;for(const e of L){const rx=e.x-ox,rz=e.z-oz,m=rx*dx+rz*dz;if(m>-2&&m<93&&Math.abs(rx*dz-rz*dx)<1.6+k*Math.max(0,m))O.push(e)}};f(props,NEAR.p);f(zombies,NEAR.z);f(people,NEAR.q);f(flowA,NEAR.a)}
+// from a point, along a unit direction, up to max metres. from: ignore anything nearer than this. skip: whoever is shooting. low: ignore cars and street furniture nearer than this (police shoot over their own)
+function castShot(H,ox,oy,oz,ux,uy,uz,max,from,skip,low,near){
+  const hl=Math.max(.05,Math.hypot(ux,uz)),dx=ux/hl,dz=uz/hl,sl=uy/hl;let v;C0=(from||0)*hl;CB=max*hl;H.kind='';H.e=null;H.head=false;
+  if(sl<-.002&&oy/-sl<CB){CB=oy/-sl;H.kind='ground'}
+  v=rayWalls(ox,oz,dx,dz,CB);if(v<CB){CB=v;H.kind='wall'}
+  for(const p of near?NEAR.p:props){if(p.gone||!(p.own?!p.own.dead&&!p.own.gone:p.car))continue;const rx=p.x-ox,rz=p.z-oz;if(low&&rx*rx+rz*rz<low*low)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,p.car||p.hit>1?p.r:p.hit,0,1.5);if(v>=0){CB=v;H.kind='prop';H.e=p}}
+  for(const z of near?NEAR.z:zombies){if(z.dead||z===skip)continue;const rx=z.x-ox,rz=z.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(z,true);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='z';H.e=z;H.head=oy+sl*Math.min(v+BB.r*.6,Math.max(v,rx*dx+rz*dz))>BB.hd}}
+  for(const q of near?NEAR.q:people){if(q.state==='dead'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='q';H.e=q;H.head=false}}
+  for(const a of near?NEAR.a:flowA){const rx=a.x-ox,rz=a.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,.32,0,1.78);if(v>=0){CB=v;H.kind='f';H.e=a;H.head=false}}
+  H.t=CB/hl;H.x=ox+dx*CB;H.y=Math.max(.03,oy+sl*CB);H.z=oz+dz*CB;return H}
 /* ---------- camera rig and aiming: the shot goes where the crosshair points ---------- */
-const CAMS={x:0,y:2,z:0,fx:0,fy:0,fz:1,d:3},AIM={tx:0,ty:1.4,tz:0,z:null,head:false,dist:50};
+const CAMS={x:0,y:2,z:0,fx:0,fy:0,fz:1,d:3},AIM={tx:0,ty:1.4,tz:0,z:null,q:null,head:false,dist:50};
 let camD=3;
 function camPose(dt){
   const cp=Math.cos(P.pitch),sp=Math.sin(P.pitch),sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),rx=-cy*P.side,rz=sy*P.side;
@@ -1758,18 +1834,17 @@ function camPose(dt){
   camD=want<camD?want:camD+(want-camD)*Math.min(1,dt*5);
   CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3,py-sp*camD);CAMS.d=camD;
   // what is under the crosshair?
-  let t=120;if(cp>.05)t=Math.min(t,rayWalls(CAMS.x,CAMS.z,sy,cy,120*cp)/cp);if(sp<-.01)t=Math.min(t,CAMS.y/(-sp));
-  AIM.z=null;AIM.head=false;const lim=85*85;
-  for(let i=0;i<zombies.length;i++){const z=zombies[i];if(z.dead)continue;const ex=z.x-CAMS.x,ez=z.z-CAMS.z;if(ex*ex+ez*ez>lim)continue;const t2=ex*sy+ez*cy;if(t2<camD*cp+.7)continue;
-    if(Math.abs(ex*cy-ez*sy)>.4*z.s)continue;const t3=cp>.05?t2/cp:t2,h=CAMS.y+sp*t3;if(h<0||h>1.92*z.s||t3>=t)continue;t=t3;AIM.z=z;AIM.head=h>1.47*z.s}
+  castShot(AH,CAMS.x,CAMS.y,CAMS.z,CAMS.fx,CAMS.fy,CAMS.fz,120,camD+.1,null);const t=Math.max(AH.t,camD+1.2);
+  AIM.z=AH.kind==='z'&&AH.t<90?AH.e:null;AIM.q=AH.kind==='q'||AH.kind==='f'?AH.e:null;AIM.head=!!AIM.z&&AH.head;
   AIM.tx=CAMS.x+CAMS.fx*t;AIM.ty=CAMS.y+CAMS.fy*t;AIM.tz=CAMS.z+CAMS.fz*t;AIM.dist=t;
 }
 const _m=new THREE.Vector3(),_e=new THREE.Vector3();
 function muzzle(){const sy=Math.sin(P.yaw),cy=Math.cos(P.yaw);_m.set(P.x-cy*.22*P.side+sy*.55,1.46,P.z+sy*.22*P.side+cy*.55);return _m}
 let dryT=-99,civK=0;
 // a bullet does not care who it hits
-function killCiv(q,ux,uz){if(q.state==='dead')return;if(P.host===q)P.host=null;q.vl=null;q.vy=0;q.ang=0;q.cor=0;q.aim=0;kin(q,'“¡Asesino!”');for(const o of people)if(o.fight&&o!==q&&Math.random()<.5&&(o.x-q.x)**2+(o.z-q.z)**2<100&&los(o.x,o.z,P.x,P.z))provoke(o);unseat(q);q.pose=0;q.hidden=false;q.phone=0;q.cl=0;if(q.pole){q.pole.busy=false;q.pole=null}if(q.bag){q.bag=false;dropBag(q)}
-  q.state='dead';q.t=1e9;q.noTurn=true;q.fall=0;q.dk=Math.random()<.6?'DB':'DS';q.yaw=Math.atan2(-ux,-uz);burst(q.x,1.2,q.z,8,0,2,3,.7);decal(q.x,q.z,.6,0x3a0404);evt(q.x,q.z,30,.9,'scream');sfx.scream(1.2);P.rep-=2;civK++;
+function shootCiv(H,ux,uz){let q=H.e;if(H.kind==='f'){const i=flowA.indexOf(q);if(i<0)return;const a=q;q=flowToPerson(i);if(!q){flowA[i]=flowA[flowA.length-1];flowA.pop();gore(H.x,H.y,H.z,ux,uz,12);decal(a.x,a.z,.6,0x3a0404);return}}killCiv(q,ux,uz,H)}
+function killCiv(q,ux,uz,at){if(q.state==='dead')return;if(P.host===q)P.host=null;q.vl=null;q.vy=0;q.ang=0;q.cor=0;q.aim=0;kin(q,'“¡Asesino!”');for(const o of people)if(o.fight&&o!==q&&Math.random()<.5&&(o.x-q.x)**2+(o.z-q.z)**2<100&&los(o.x,o.z,P.x,P.z))provoke(o);unseat(q);q.pose=0;q.hidden=false;q.phone=0;q.cl=0;if(q.pole){q.pole.busy=false;q.pole=null}if(q.bag){q.bag=false;dropBag(q)}
+  q.state='dead';q.t=1e9;q.noTurn=true;q.fall=0;q.dk=Math.random()<.6?'DB':'DS';q.yaw=Math.atan2(-ux,-uz);q.at=null;if(at)gore(at.x,at.y,at.z,ux,uz,12);else burst(q.x,1.2,q.z,8,0,2,3,.7);decal(q.x,q.z,.6,0x3a0404);evt(q.x,q.z,30,.9,'scream');sfx.scream(1.2);P.rep-=2;civK++;
   toast(civK===1?'You shot a bystander. That one is on you.':civK+' bystanders dead by your hand',2800)}
 function lampOff(t,p){if(p.off)return;p.off=true;p.L.off=true;LM.dirty=true;const k=new THREE.Color(.02,.02,.02),m=t.flkM;if(m){m.bulb.setColorAt(p.i,k);m.cone.setColorAt(p.i,k.setRGB(0,0,0));m.bulb.instanceColor.needsUpdate=m.cone.instanceColor.needsUpdate=true}
   if(t.flk)t.flk=t.flk.filter(f=>f.i!==p.i);noise(.1,6000,.45);burst(p.x,p.y,p.z,10,1,2.5,1,.5)}
@@ -1779,27 +1854,25 @@ function fire(){
   P.mags[P.w]--;P.cd=Wp.rate;sfx[Wp.snd]();shake=Math.max(shake,Wp.pel>1?.07:.02);alertNear(P.x,P.z,Wp.loud,35);
   const M=muzzle();let tx=AIM.tx,ty=AIM.ty,tz=AIM.tz;
   // on a touch screen, bend a hip shot toward the nearest target close to the crosshair
-  if(TOUCH&&!AIM.z){let ba=.12,bz=null;const a0=Math.atan2(tx-M.x,tz-M.z);for(const z of zombies){if(z.dead)continue;const dx=z.x-M.x,dz=z.z-M.z,d2=dx*dx+dz*dz;if(d2>1200)continue;let da=Math.atan2(dx,dz)-a0;da=Math.atan2(Math.sin(da),Math.cos(da));if(Math.abs(da)<ba){ba=Math.abs(da);bz=z}}
+  if(TOUCH&&!AIM.z&&!AIM.q){let ba=.12,bz=null;const a0=Math.atan2(tx-M.x,tz-M.z);for(const z of zombies){if(z.dead)continue;const dx=z.x-M.x,dz=z.z-M.z,d2=dx*dx+dz*dz;if(d2>1200)continue;let da=Math.atan2(dx,dz)-a0;da=Math.atan2(Math.sin(da),Math.cos(da));if(Math.abs(da)<ba){ba=Math.abs(da);bz=z}}
     if(bz&&los(M.x,M.z,bz.x,bz.z)){tx=bz.x;tz=bz.z;ty=1.25*bz.s}}
   {const cx=cam.position.x,cy=cam.position.y,cz=cam.position.z;let rx=AIM.tx-cx,ry=AIM.ty-cy,rz=AIM.tz-cz;const rl=Math.hypot(rx,ry,rz)||1;rx/=rl;ry/=rl;rz/=rl;let bt=75,bl=null,bT=null;
     for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off||lp.y===undefined)continue;const ex=lp.x-cx,ey=lp.y-cy,ez=lp.z-cz,tt=ex*rx+ey*ry+ez*rz;if(tt<1.5||tt>=bt||tt>rl+1.5)continue;const px=ex-rx*tt,py=ey-ry*tt,pz=ez-rz*tt;if(px*px+py*py+pz*pz<(.26+tt*(TOUCH?.03:.013))**2&&los(M.x,M.z,lp.x,lp.z)){bt=tt;bl=lp;bT=t}}
     if(bl){tx=bl.x;ty=bl.y;tz=bl.z;lampOff(bT,bl)}}
-  let dx=tx-M.x,dy=ty-M.y,dz=tz-M.z;const l0=Math.hypot(dx,dz)||1;const baseA=Math.atan2(dx,dz),baseS=dy/l0,spread=mix(Wp.hip,Wp.ads,P.aimK)+P.bloom+(P.aimK<.5?P.moving*.02:0);
-  flashL.position.set(M.x,1.5,M.z);flashL.intensity=420;if(player)player.mf.material.opacity=1;
+  // the round starts at the shoulder, half a metre behind the muzzle, so somebody right on top of you is in its way too
+  const sx=M.x-Math.sin(P.yaw)*.55,sy=M.y,sz=M.z-Math.cos(P.yaw)*.55,dx=tx-sx,dy=ty-sy,dz=tz-sz,l0=Math.hypot(dx,dz)||1,baseA=Math.atan2(dx,dz),baseS=dy/l0,spread=mix(Wp.hip,Wp.ads,P.aimK)+P.bloom+(P.aimK<.5?P.moving*.02:0);
+  flashL.position.set(M.x,1.5,M.z);flashL.intensity=420;if(player)player.mf.material.opacity=1;P.fr=rnd(6);P.fs=rnd(.7,1.15)*(Wp.pel>1?1.5:1);muzzleFx(M.x,M.y,M.z,Math.sin(baseA),Math.cos(baseA),Wp.pel>1);
   tempLights.push({x:M.x,z:M.z,r:14,c:[255,200,120],stamp:-1,fan:null,life:.09,life0:.09});
   let any=false,anyHead=false;
-  for(let p=0;p<Wp.pel;p++){
-    const a=baseA+rnd(-spread,spread),sl=baseS+rnd(-spread,spread)*.7,ux=Math.sin(a),uz=Math.cos(a);
-    let best=Math.min(90,sl<-.002?M.y/(-sl):90),ground=best<90;const wl=rayWalls(M.x,M.z,ux,uz,best);if(wl<best){best=wl;ground=false}let hp=null;
-    for(const q of props){if(q.gone||!q.own||q.own.dead||q.own.gone)continue;const rx=q.x-M.x,rz=q.z-M.z;if(rx*rx+rz*rz>6400)continue;const t=rx*ux+rz*uz;if(t<0||t-q.hit>best)continue;const h=M.y+sl*t;if(h>1.5||h<0)continue;if(Math.abs(rx*uz-rz*ux)<q.hit){best=Math.max(.5,t-q.hit*.8);hp=q;ground=false}}
-    for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off)continue;const rx=lp.x-M.x,rz=lp.z-M.z,tt=rx*ux+rz*uz;if(tt<0||tt>best+.4||Math.abs(rx*uz-rz*ux)>.3||Math.abs(M.y+sl*tt-lp.y)>.4)continue;lampOff(t,lp)}   // a bullet through a lantern puts it out
-    const hits=[];
-    for(const z of zombies){if(z.dead)continue;const rx=z.x-M.x,rz=z.z-M.z,t=rx*ux+rz*uz;if(t<0||t>best)continue;if(Math.abs(rx*uz-rz*ux)>=.42*z.s)continue;const h=M.y+sl*t;if(h<0||h>1.92*z.s)continue;hits.push([t,z,h>1.47*z.s])}
-    for(const q of people){if(q.state==='dead'||q.hidden||q===P.host)continue;const rx=q.x-M.x,rz=q.z-M.z,t=rx*ux+rz*uz;if(t<0||t>best)continue;if(Math.abs(rx*uz-rz*ux)>=.27*q.s)continue;const h=M.y+sl*t;if(h<0||h>(q.pose===2?1.3:1.78)*q.s)continue;hits.push([t,q,false,1])}
-    hits.sort((u,v)=>u[0]-v[0]);let end=best,stopped=false;
-    for(let h=0;h<hits.length&&h<Wp.pierce;h++){const hd=hits[h][2];if(hits[h][3])killCiv(hits[h][1],ux,uz);else hurtZ(hits[h][1],Wp.dmg*(h?.6:1)*(hd?3:1),ux,uz,Wp.pel>1?1.4:2,hd);any=true;anyHead=anyHead||hd;if((h===Wp.pierce-1||h===hits.length-1)&&hits.length>=Wp.pierce){end=hits[h][0];stopped=true}}
-    _e.set(M.x+ux*end,Math.max(.03,M.y+sl*end),M.z+uz*end);tracer(M,_e);
-    if(!stopped){if(hp){burst(_e.x,_e.y,_e.z,5,1,3,2.5,.4);damageProp(hp.own,Wp.dmg)}else if(best<90){burst(_e.x,_e.y,_e.z,4,1,2.5,2,.35);burst(_e.x,_e.y,_e.z,2,3,.6,.8,.7);if(ground&&Math.random()<.3)decal(_e.x,_e.z,.07,0x0a0a0a)}}
+  // where every pellet lands is settled before anybody falls, so the ones behind are not shot through a body that has just dropped
+  if(Wp.pel>1)gather(sx,sz,Math.sin(baseA),Math.cos(baseA),Math.tan(spread)*1.05);
+  for(let p=0;p<Wp.pel;p++){const a=baseA+rnd(-spread,spread),sl=baseS+rnd(-spread,spread)*.7,n=1/Math.hypot(1,sl);castShot(PH[p],sx,sy,sz,Math.sin(a)*n,sl*n,Math.cos(a)*n,90,0,null,0,Wp.pel>1)}
+  for(let p=0;p<Wp.pel;p++){const H=PH[p],ex=H.x-sx,ez=H.z-sz,el=Math.hypot(ex,ez)||1,ux=ex/el,uz=ez/el,sl=(H.y-sy)/el;
+    for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off)continue;const rx=lp.x-sx,rz=lp.z-sz,tt=rx*ux+rz*uz;if(tt<0||tt>el+.4||Math.abs(rx*uz-rz*ux)>.3||Math.abs(sy+sl*tt-lp.y)>.4)continue;lampOff(t,lp)}   // a bullet through a lantern puts it out
+    _e.set(H.x,H.y,H.z);if(el>.7)tracer(M,_e);
+    if(H.kind==='z'){hurtZ(H.e,Wp.dmg*(H.head?3:1),ux,uz,Wp.pel>1?1.4:2,H.head,H);any=true;anyHead=anyHead||H.head}
+    else if(H.kind==='q'||H.kind==='f'){shootCiv(H,ux,uz);any=true}
+    else if(H.kind){impact(H.x,H.y,H.z,ux,uz,H.kind==='prop');if(H.kind==='prop'&&H.e.own)damageProp(H.e.own,Wp.dmg);else if(H.kind==='ground'&&Math.random()<.3)decal(H.x,H.z,.07,0x0a0a0a)}
   }
   if(any){anyHead?sfx.head():sfx.hit();hitT=Math.max(hitT,.12);hitHead=hitHead||anyHead}
   const k=Wp.kick*(P.aimK>.5?.7:1);P.pitch=clamp(P.pitch+k,-.9,.75);P.rec+=k;P.yaw+=rnd(-k,k)*.5;P.bloom=Math.min(.05,P.bloom+(Wp.auto?.006:.012));
@@ -1872,7 +1945,7 @@ const COPB=[],polCars=[];
 function policeCar(x,z,a){const T=CARS[15];if(!T)return;const n=T.pos.length/3,col=new Float32Array(n*3);let top=0;for(let i=0;i<n;i++){const tn=T.tint[i];col[i*3]=tn?.9:T.col[i*3];col[i*3+1]=tn?.9:T.col[i*3+1];col[i*3+2]=tn?.87:T.col[i*3+2];top=Math.max(top,T.pos[i*3+1])}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(T.pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(T.nor,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
   const m=new THREE.Mesh(g,carMat);m.position.set(x,0,z);m.rotation.y=a;m.castShadow=m.receiveShadow=true;scene.add(m);const bar=new THREE.Mesh(new THREE.BoxGeometry(1.05,.11,.26),new THREE.MeshBasicMaterial({color:0x2040ff}));bar.position.set(0,top+.05,-.1);m.add(bar);
-  const sa=Math.sin(a),ca=Math.cos(a),o=T.L/2-T.W/2*.9,ps=[];for(const k of[-o,0,o]){const p={x:x+sa*k,z:z+ca*k,r:T.W/2+.15,gone:false,tile:null,static:true};addProp(p);ps.push(p)}
+  const sa=Math.sin(a),ca=Math.cos(a),o=T.L/2-T.W/2*.9,ps=[];for(const k of[-o,0,o]){const p={x:x+sa*k,z:z+ca*k,r:T.W/2+.15,gone:false,tile:null,static:true,car:true};addProp(p);ps.push(p)}
   polCars.push({m,bar,x,z,ps,ph:Math.random(),lt:0})}
 function clearPolice(keep){while(polCars.length>keep){const c=polCars.shift();scene.remove(c.m);c.m.geometry.dispose();for(const p of c.ps)p.gone=true}}
 function callPolice(n){if(!COPB.length)return;let m=n,d=0;for(let k=0;k<60&&d<60;k++){const u=nxt[m];if(u===undefined||u<0||u===m)break;d+=Math.hypot(NX[u]-NX[m],NZ[u]-NZ[m]);m=u}
@@ -1881,11 +1954,19 @@ function callPolice(n){if(!COPB.length)return;let m=n,d=0;for(let k=0;k<60&&d<60
   const N=TOUCH?4:7;let got=0;for(let i=0;i<N;i++){const k=(i-(N-1)/2)*1.3,f=2.3+hash(i*3.1+m)*1.6,x=cx+px*k+ux*f,z=cz+pz*k+uz*f;if(inBuilding(x,z))continue;const n0=people.length;spawnPerson(x,z,m,null,true);if(people.length===n0)continue;
     const q=people[people.length-1];if(q.seat)unseat(q);Object.assign(q,{x,z,cop:true,rb:COPB[i%COPB.length],rig:2,s:rnd(.97,1.04),lf:0,bag:false,phone:0,kid:false,age:2,yaw:Math.atan2(-ux,-uz),state:'cop',plan:null,chat:null,pose:0,aim:0,ct:rnd(.3,1),tn:'Policía'});got++}
   if(got)toast(got+' police officers are blocking the street between you and the horde',3600)}
-function copAI(q,dt){q.state='cop';q.moving=0;q.sp=0;q.cyc=(q.cyc+dt*.4)%1;q.aim=Math.max(0,(q.aim||0)-dt);q.ct-=dt;if(q.ct>0)return;q.ct=rnd(.45,.95);
+function copAI(q,dt){q.state='cop';q.moving=0;q.sp=0;q.cyc=(q.cyc+dt*.4)%1;q.aim=Math.max(0,(q.aim||0)-dt);q.sh=Math.max(0,(q.sh||0)-dt);q.ct-=dt;
+  if(q.tg&&!q.tg.dead&&q.aim>0)turn(q,q.tg.x-q.x,q.tg.z-q.z,dt*12);if(q.ct>0)return;q.ct=rnd(.45,.95);
   let best=null,bd=30*30;for(const z of zombies){if(z.dead||z.rise>0)continue;const d=(z.x-q.x)**2+(z.z-q.z)**2;if(d<bd){bd=d;best=z}}
-  if(!best||!los(q.x,q.z,best.x,best.z))return;const d=Math.sqrt(bd)||1,ux=(best.x-q.x)/d,uz=(best.z-q.z)/d;q.yaw=Math.atan2(ux,uz);q.aim=1.6;
-  _a.set(q.x+ux*.55,1.42*q.s,q.z+uz*.55);_e.set(best.x,1.25,best.z);tracer(_a,_e);tempLights.push({x:q.x,z:q.z,r:9,c:[255,200,120],stamp:-1,fan:null,life:.08,life0:.08});
-  if(Math.random()<.6){const k0=kills;hurtZ(best,40,ux,uz,2,Math.random()<.18);kills=k0}if((q.x-P.x)**2+(q.z-P.z)**2<2500)sfx.pistol()}
+  q.tg=best;if(!best||!los(q.x,q.z,best.x,best.z))return;
+  if(q.aim<=0){q.aim=1.6;q.ct=rnd(.25,.4);return}   // the gun comes up first
+  q.aim=1.6;const head=Math.random()<.18,y=1.42*q.s;bodyBox(best,true);const d=Math.sqrt(bd)||1,ty=BB.y+BB.h*(head?.88:.65);let a=Math.atan2(best.x-q.x,best.z-q.z);
+  const lineUp=a=>{const sl=(ty-y)/d,n=1/Math.hypot(1,sl),ux=Math.sin(a),uz=Math.cos(a);castShot(SH,q.x,y,q.z,ux*n,sl*n,uz*n,60,.1,q,5);
+    const px=P.x-q.x,pz=P.z-q.z,pt=px*ux+pz*uz;return SH.kind!=='q'&&SH.kind!=='f'&&!(pt>0&&pt<SH.t&&Math.abs(px*uz-pz*ux)<.6)};   // false: you or somebody else would take it
+  if(!lineUp(a)){q.ct=.3;return}
+  if(Math.random()>=.6){a+=(Math.random()<.5?-1:1)*rnd(.5,1)/Math.max(2,d);if(!lineUp(a)){q.ct=.15;return}}   // a miss is still a round going somewhere
+  const ux=Math.sin(a),uz=Math.cos(a),mx=q.x+ux*.74*q.s,mz=q.z+uz*.74*q.s;q.sh=.26;
+  _a.set(mx,y,mz);_e.set(SH.x,SH.y,SH.z);tracer(_a,_e);gunFlash(mx,y,mz);muzzleFx(mx,y,mz,ux,uz,false);tempLights.push({x:mx,z:mz,r:9,c:[255,200,120],stamp:-1,fan:null,life:.08,life0:.08});
+  if(SH.kind==='z')npcHurt(SH.e,40,ux,uz,2,head,SH);else if(SH.kind)impact(SH.x,SH.y,SH.z,ux,uz,SH.kind==='prop');if((q.x-P.x)**2+(q.z-P.z)**2<2500)sfx.pistol()}
 function updPolice(dt){const time=performance.now()/1e3;for(const c of polCars){const on=(time*2.4+c.ph)%1<.5;c.bar.material.color.setRGB(on?.25:.03,on?.5:.06,on?7:.5);c.lt-=dt;if(c.lt<=0&&on&&(c.x-P.x)**2+(c.z-P.z)**2<170*170){c.lt=.42;tempLights.push({x:c.x,z:c.z,r:17,c:[70,110,255],stamp:-1,fan:null,life:.2,life0:.2})}}}
 const flowA=[],zcell=new Set();let zcT=0;
 function initFlow(){flowA.length=0;const re=/Larios|Granada|Nueva|Constituci|Alameda Principal|Molina Lario|Muelle|Santa Mar|Compañ|Especer|Parque|Obispo/,S=[];let tot=0;
@@ -1893,6 +1974,9 @@ function initFlow(){flowA.length=0;const re=/Larios|Granada|Nueva|Constituci|Ala
   const rbs=[];for(const k of[9,10,11,17,18,19])if(BODY[k])for(const b of BODY[k])rbs.push(b.rb);if(!S.length||!rbs.length)return;
   for(let i=0,N=TOUCH?450:3000;i<N;i++){let r=Math.random()*tot,k=0;for(;k<S.length-1;k++){r-=S[k].w;if(r<0)break}const g=S[k];
     flowA.push({g,t:Math.random()*g.L,dir:Math.random()<.5?1:-1,lat:g.road?(Math.random()<.5?-1:1)*(g.lat+rnd(-.9,.9)):rnd(-g.lat,g.lat),v:rnd(.9,1.45),rb:rbs[rnd(rbs.length)|0],s:rnd(.95,1.04),cyc:Math.random(),c0:rnd(.9,1.05),x:0,z:0,yaw:0,run:0,px:0,pz:0})}}
+// one of the passers-by in the distance becomes somebody with a mind of their own; null if the street is full
+function flowToPerson(i){const a=flowA[i];if(people.length>=PMAX+300)return null;const n=nearestNode(a.x,a.z,false),n0=people.length;if(n<0)return null;spawnPerson(a.x,a.z,n,null,true);if(people.length===n0)return null;
+  const q=people[people.length-1];q.x=a.x;q.z=a.z;q.rb=a.rb;q.s=a.s;q.yaw=a.yaw;q.lf=0;q.bag=false;flowA[i]=flowA[flowA.length-1];flowA.pop();return q}
 function updFlow(dt0){if(!flowA.length)return;zcT-=dt0;if(zcT<=0){zcT=.4;zcell.clear();for(const z of zombies)if(!z.dead)zcell.add((Math.floor(z.x/14)+600)*2048+Math.floor(z.z/14)+600)}
   const sd=CLIPD.m_walk.dist||1.4;
   const sf2=Math.min(Q.sf,40)**2;
@@ -1902,7 +1986,7 @@ if(a.t<0||a.t>g.L){a.dir=-a.dir;a.t=clamp(a.t,0,g.L);a.lat=-a.lat}
     if(d2<4e4){const ex=x-cam.position.x,ez=z-cam.position.z,c2=ex*ex+ez*ez;if(d2<1.5){const d=Math.sqrt(d2)||.01;a.px+=(dx/d*(1.25-d)-a.px)*.3;a.pz+=(dz/d*(1.25-d)-a.pz)*.3}else if(c2<2.2){const d=Math.sqrt(c2)||.01;a.px+=(ex/d*(1.5-d)-a.px)*.3;a.pz+=(ez/d*(1.5-d)-a.pz)*.3}else{a.px*=.94;a.pz*=.94}
       const ck=(Math.floor(x/14)+600)*2048+Math.floor(z/14)+600;a.run=0;
       if(zcell.size&&(zcell.has(ck)||zcell.has(ck+1)||zcell.has(ck-1)||zcell.has(ck+2048)||zcell.has(ck-2048))){a.run=1;
-        if(people.length<PMAX+300){const n=nearestNode(x,z,false),n0=people.length;if(n>=0){spawnPerson(x,z,n,null,true);if(people.length>n0){const q=people[people.length-1];q.x=x;q.z=z;q.rb=a.rb;q.s=a.s;q.yaw=a.yaw;q.lf=0;q.bag=false;flowA[i]=flowA[flowA.length-1];flowA.pop();continue}}}}}
+        a.x=x+a.px;a.z=z+a.pz;if(flowToPerson(i))continue}}
     a.x=x+a.px;a.z=z+a.pz;a.yaw=Math.atan2(g.ux*a.dir,g.uz*a.dir);a.cyc=(a.cyc+dt*sp*(a.run?.55:1)/(sd*a.s))%1}}
 const amb={pol:null,amb:null,t:0,scT:0};
 function sirenVoice(kind){const o=AC.createOscillator(),l=AC.createOscillator(),lg=AC.createGain(),f=AC.createBiquadFilter(),g=AC.createGain();o.type='sawtooth';f.type='bandpass';f.frequency.value=1100;f.Q.value=.8;g.gain.value=0;
@@ -1936,14 +2020,16 @@ function provoke(q,line){if(!q||q.gone||q.state==='dead'||q.state==='held'||q.ki
 function kin(v,line){for(const o of people)if(o!==v&&(o.guard===v||v.guard===o)&&(o.x-v.x)**2+(o.z-v.z)**2<400)provoke(o,line)}
 function angryAI(q,dt){const dx=P.x-q.x,dz=P.z-q.z,d=Math.hypot(dx,dz)||1;q.ang-=dt;q.moving=0;q.sp=0;
   if(q.ang<=0||d>32||P.car||P.cl>1||state!=='play'){q.ang=0;q.aim=0;q.thX=P.x;q.thZ=P.z;q.state='panic';q.fear=rnd(6,10);q.node=-1;q.seenT=0;return}
-  if(d>1.05){go(q,P.x,P.z,Math.max(q.run*.95,3.7),dt,6);q.aim=0;collide(q,.3)}
-  else{q.yaw=Math.atan2(dx,dz);q.aim=.4;q.v=0;q.cyc=(q.cyc+dt)%1;q.hitT=(q.hitT||0)-dt;if(q.hitT<=0){q.hitT=rnd(.9,1.4);hurtP(q.fight?7:4);sfx.hit()}}
+  if(q.at&&tickAt(q,dt)&&d<1.5){hurtP(q.fight?7:4);sfx.hit();burst(P.x-dx/d*.2,1.5,P.z-dz/d*.2,3,0,1.4,1.6,.4)}
+  if(d>1.05&&!q.at){go(q,P.x,P.z,Math.max(q.run*.95,3.7),dt,6);q.aim=0;collide(q,.3)}
+  else{q.yaw=Math.atan2(dx,dz);q.aim=.4;q.v=0;q.cyc=(q.cyc+dt)%1;if(q.at&&!q.at.hit&&d>.8){q.x+=dx/d*dt*1.4;q.z+=dz/d*dt*1.4}q.hitT=(q.hitT||0)-dt;if(q.hitT<=0&&!q.at){q.hitT=rnd(.9,1.4);startAt(q,FISTS);sfx.swing()}}
   q.state='wary'}
 function freeHost(q,mad){if(P.host===q)P.host=null;if(q.state!=='held')return;q.x+=Math.sin(P.yaw)*.4;q.z+=Math.cos(P.yaw)*.4;q.thX=P.x;q.thZ=P.z;react(q,1);if(mad&&(q.fight||Math.random()<.4))provoke(q,'“¡Suéltame!”')}
 function fightAI(q,dt){if(q.cl>0||q.pole||q.state==='climb')return false;q.ft=(q.ft||0)-dt;if(q.ft<=0){q.ft=.35;let best=null,bd=(q.fight?13:7)**2;for(const z of zombies){if(z.dead||z.rise>0)continue;const d=(z.x-q.x)**2+(z.z-q.z)**2;if(d<bd){bd=d;best=z}}q.fz=best}
   const z=q.fz;if(!z||z.dead){q.fz=null;return false}unseat(q);q.pose=0;q.hidden=false;q.phone=0;q.so=null;q.chat=null;q.moving=0;q.sp=0;const dx=z.x-q.x,dz=z.z-q.z,d=Math.hypot(dx,dz)||1;
-  if(d>1.25){go(q,z.x,z.z,3.6,dt,1);q.aim=0}
-  else{q.yaw=Math.atan2(dx,dz);q.aim=.4;q.cyc=(q.cyc+dt)%1;q.hitT=(q.hitT||0)-dt;if(q.hitT<=0){q.hitT=rnd(.55,.9);const k0=kills;hurtZ(z,q.fight?24:16,dx/d,dz/d,3.5);kills=k0;if((q.x-P.x)**2+(q.z-P.z)**2<900)sfx.hit()}}
+  if(q.at&&tickAt(q,dt)&&d<1.7){npcHurt(z,q.fight?24:16,dx/d,dz/d,3.5);if((q.x-P.x)**2+(q.z-P.z)**2<900)sfx.hit()}
+  if(d>1.25&&!q.at){go(q,z.x,z.z,3.6,dt,1);q.aim=0}
+  else{q.yaw=Math.atan2(dx,dz);q.aim=.4;q.cyc=(q.cyc+dt)%1;if(q.at&&!q.at.hit&&d>.95){q.x+=dx/d*dt*1.4;q.z+=dz/d*dt*1.4}q.hitT=(q.hitT||0)-dt;if(q.hitT<=0&&!q.at){q.hitT=rnd(.55,.9);startAt(q,FISTS,q.hitT)}}
   q.state='wary';q.fear=0;return true}
 function useSmart(q){const now=performance.now(),tour=q.vis||Math.random()<.25;
   if(tour){const dx=-398-q.x,dz=-147.5-q.z,d2=dx*dx+dz*dz;if(d2<95*95&&d2>30*30){q.so={x:q.x,z:q.z,fx:-398,fz:-147.5,T:-1,to:1,dur:rnd(4,8),ph:2};return true}   // a photo of the cathedral tower
@@ -2031,7 +2117,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     let tx,tz,speed,prey=z.prey&&z.prey.state!=='dead'&&z.prey.state!=='held'&&!z.prey.gone&&!(z.prey.cl>1)?z.prey:null,e2=1e9;
     if(prey){e2=(prey.x-z.x)**2+(prey.z-z.z)**2;if(e2>196||(z.see&&d2<e2&&!(z.shv>0)))prey=null}
     if(z.feed>0){z.feed-=zdt;tx=z.x;tz=z.z;speed=0}
-    else if(prey){tx=prey.x;tz=prey.z;speed=(z.type===2?z.sp:z.sp*(e2<20?2.5:1.7))*1.3;z.node=-1;if(e2<3.5)z.act=1;if(e2<.75&&(!(prey.aim>0)||Math.random()<zdt*(prey.fight?.4:.8)))bite(prey,z)}
+    else if(prey){tx=prey.x;tz=prey.z;speed=(z.type===2?z.sp:z.sp*(e2<20?2.5:1.7))*1.3;z.node=-1;if(e2<3.5){z.act=1;if(!z.at&&z.atk<=0){z.atk=rnd(.9,1.4);startAt(z,CLAWS);z.at.show=true}}if(e2<.75&&(!(prey.aim>0)||Math.random()<zdt*(prey.fight?.4:.8)))bite(prey,z)}
     else if(z.bt>0&&!z.see){z.bt-=zdt;tx=z.bx;tz=z.bz;speed=(tx-z.x)**2+(tz-z.z)**2>1.3?z.sp*1.3:0}
     else if(z.alert>0){z.alert-=zdt;speed=(z.type===2?z.sp:z.sp*1.25)*1.3;
       if(z.see&&d<50){tx=P.x;tz=P.z;z.node=-1}
@@ -2044,7 +2130,10 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     }
     let vx=tx-z.x,vz=tz-z.z;const vl=Math.hypot(vx,vz);if(z.hit>0)speed*=.25;
     z.atk-=zdt;
-    if(d<.95*z.s+.3+(P.car?1.6:0)&&(z.alert>0||!P.hid)){z.act=1;if(z.atk<=0){z.atk=1.1;if(P.car){if(Math.abs(P.car.v)<1.5)carHit()}else if(P.cl<=1.2){const h=P.host;if(h&&(z.x-P.x)*Math.sin(P.yaw)+(z.z-P.z)*Math.cos(P.yaw)>-.35*d){burst(h.x,1.3,h.z,8,0,2,3,.7);sfx.scream(1.2);evt(h.x,h.z,20,.5,'scream');if(--h.hp3<=0){P.host=null;bite(h,z)}}else{hurtP(z.dmg);P.grab=.5;burst(P.x,1.3,P.z,4,0,1.5,2,.5)}}}speed=0}
+    // the swing starts when you are in reach; it only hurts if you still are when it comes round
+    const reach=.95*z.s+.3+(P.car?1.6:0),bare=z.alert>0||!P.hid;
+    if(z.at){const show=z.at.show;if(tickAt(z,zdt)&&!show&&d<reach+.3&&bare){if(P.car){if(Math.abs(P.car.v)<1.5)carHit()}else if(P.cl<=1.2){const h=P.host;if(h&&(z.x-P.x)*Math.sin(P.yaw)+(z.z-P.z)*Math.cos(P.yaw)>-.35*d){burst(h.x,1.3,h.z,8,0,2,3,.7);sfx.scream(1.2);evt(h.x,h.z,20,.5,'scream');if(--h.hp3<=0){P.host=null;bite(h,z)}}else{hurtP(z.dmg);P.grab=.5;burst(P.x,1.3,P.z,4,0,1.5,2,.5)}}}}
+    if(d<reach&&bare){z.act=1;if(z.atk<=0&&!z.at){z.atk=1.1;startAt(z,CLAWS)}speed=0}else if(z.at)speed*=.35;
     if(vl>.05&&speed>0){vx/=vl;vz/=vl;z.lp+=zdt*(1.3+z.sp*.7);if(vl>1.2){const sw=Math.sin(z.lp)*z.wob,cw=Math.cos(sw),sn=Math.sin(sw),ox=vx*cw-vz*sn;vz=vx*sn+vz*cw;vx=ox}speed*=.62+.55*Math.max(0,Math.sin(z.lp*2+1));z.roll=Math.sin(z.lp)*.1+z.lean;
       z.ck=speed>2.5?'HJ':speed>1.25?'ZM':z.limp?'ZL':'ZW';z.x+=vx*speed*zdt;z.z+=vz*speed*zdt;z.cyc=(z.cyc+zdt*speed/(CLIP[z.ck].dist*z.s))%1;z.mv=1;let dy=Math.atan2(vx,vz)-z.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));z.yaw+=dy*Math.min(1,zdt*5)}
     else{z.mv=0;z.roll=z.lean+Math.sin(z.cyc*6.28)*.03;z.cyc=(z.cyc+zdt*(z.act?1.5:z.feed>0?.6:.22))%1;if(z.alert>0&&d<3){let dy=Math.atan2(dx,dz)-z.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));z.yaw+=dy*Math.min(1,dt*5);z.mv=1}}
@@ -2184,7 +2273,7 @@ function render(dt,time,rdt){
   _a.setFromMatrixPosition(pl.B.RightHand.matrixWorld);pl.gun.position.copy(_a);
   if(pl.rdy>.5&&P.melee<=0)pl.gun.lookAt(_a.x+aimDir.x,_a.y+ay,_a.z+aimDir.z);else{_b.setFromMatrixPosition(pl.B.RightForeArm.matrixWorld);pl.gun.lookAt(_a.x*2-_b.x,_a.y*2-_b.y,_a.z*2-_b.z)}
   const gl=[1,1.9,2.1][P.w],pist=P.w===0;{const sw=P.melee>0;pl.gun.userData.gMach.visible=sw;pl.gun.userData.gPistol.visible=pist&&!sw;pl.gun.userData.gLong.visible=!pist&&!sw}pl.gun.scale.set(1,1,pist?1:gl);
-  pl.mf.position.copy(_a).addScaledVector(aimDir,pist?.3:.62*gl+.1);pl.mf.quaternion.copy(cam.quaternion);pl.mf.rotation.z=rnd(6);pl.mf.material.opacity*=Math.exp(-40*dt);
+  pl.mf.position.copy(_a).addScaledVector(aimDir,pist?.3:.62*gl+.1);pl.mf.quaternion.copy(cam.quaternion);pl.mf.rotateZ(P.fr||0);pl.mf.scale.setScalar(P.fs||1);pl.mf.material.opacity*=Math.exp(-40*dt);
   const las=P.aimK>.5&&P.rel<=0;pl.laser.visible=pl.dot.visible=las;
   if(las){_b.copy(_a).addScaledVector(aimDir,.5*gl);camT.set(AIM.tx,AIM.ty,AIM.tz);pl.laser.position.copy(_b);pl.laser.lookAt(camT);pl.laser.scale.z=_b.distanceTo(camT);pl.dot.position.copy(camT)}
   {const tb=Math.sin(time*(P.speed>4?11:6.5)),ts=P.speed>4?.55:P.speed>.3?.2:.035,sag=P.speed>4&&pl.rdy<.5?1.6:0;   // the torch is in a hand: it lags behind the turn, bobs with each step, and dips when you sprint
@@ -2198,27 +2287,27 @@ function render(dt,time,rdt){
   sky.position.copy(cam.position);sun.position.set(P.x+SUNV.x*160,SUNV.y*160,P.z+SUNV.z*160);sun.target.position.set(P.x,0,P.z);
   // crosshair
   const Wp=WEAP[P.w],spr=mix(Wp.hip,Wp.ads,P.aimK)+P.bloom+(P.aimK<.5?P.moving*.02:0),gap=4+spr*(innerHeight/cam.fov)*57*.9,xh=$('xh');
-  xh.style.setProperty('--g',gap.toFixed(1)+'px');xh.className='hud'+(AIM.z?' on':'')+(hitT>0?(hitHead?' hit head':' hit'):'');
+  xh.style.setProperty('--g',gap.toFixed(1)+'px');xh.className='hud'+(AIM.z?' on':AIM.q?' civ':'')+(hitT>0?(hitHead?' hit head':' hit'):'');
   // crowd and horde instances: near ones in full detail, the rest low detail, same skeletal animation
   for(const r of rigs){r.hi.n=0;r.lo.n=0}
   const cx=cam.position.x,cz=cam.position.z,far=Math.min(scene.fog.far+8,Q.far),far2=far*far,hr2=(Q.hiR*hrK)**2,cfx=CAMS.fx,cfz=CAMS.fz;
   const put=(o,x,z,yaw,s,row,yo,c0,c1,c2,h1,h2,la,lf,zk,roll,row2,bw,lean,hy)=>{const F=o.F,k=o.n++*19;F[k]=x;F[k+1]=z;F[k+2]=yaw;F[k+3]=s;F[k+4]=pe2>900?Math.floor(row):row;F[k+5]=yo;F[k+6]=h1;F[k+7]=h2;F[k+8]=c0;F[k+9]=c1;F[k+10]=c2;F[k+11]=la;F[k+12]=lf;F[k+13]=zk;F[k+14]=roll;F[k+15]=row2;F[k+16]=bw;F[k+17]=lean;F[k+18]=hy};
   // whenever somebody changes what they are doing, the old pose is cross-faded into the new clip instead of snapping
-  const fade=(e,c,row)=>{if(e.ca!==c){e.pr=e.lr===undefined?row:e.lr;e.bw=e.ca?1:0;e.ca=c}e.lr=row;if(e.bw>0)e.bw=Math.max(0,e.bw-dt*4.2);return e.bw*e.bw*(3-2*e.bw)};
+  const fade=(e,c,row)=>{if(e.ca!==c){e.pr=e.lr===undefined?row:e.lr;e.bw=e.ca?1:0;e.ca=c}e.lr=row;if(e.bw>0)e.bw=Math.max(0,e.bw-dt*(c===CLIP.CF?40:ATK[c.key]?12:4.2));return e.bw*e.bw*(3-2*e.bw)};
   const hyaw=(e,want,k)=>{let a=want===null?0:want-e.yaw;a=clamp(Math.atan2(Math.sin(a),Math.cos(a)),-1.15,1.15);e.hy=(e.hy||0)+(a-(e.hy||0))*Math.min(1,dt*k);return e.hy};
   shN=0;let pe2=0;   // pe2: how far the person being placed is; beyond 30 m put() sends a whole animation row, so the shader reads one pose instead of blending two
   for(let i=0;i<zombies.length;i++){const z=zombies[i],ex=z.x-cx,ez=z.z-cz,e2=ex*ex+ez*ez;if(e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;
     let c,row;const down=z.dead||z.rise>0;
-    if(down){if(!z.dead&&z.dk==='DB'){c=CLIP.RB;row=c.base+clamp(1-z.rise,0,.9999)*c.n}else{c=CLIP[z.dk];row=c.base+clamp(z.dead?z.fall:z.rise,0,.9999)*c.n}}else{c=z.feed>0?CLIP.ZF:z.act===1?CLIP.ZA:z.mv?CLIP[z.ck]:CLIP.ZI;row=c.base+z.cyc*c.n*.9999}
+    if(down){if(!z.dead&&z.dk==='DB'){c=CLIP.RB;row=c.base+clamp(1-z.rise,0,.9999)*c.n}else{c=CLIP[z.dk];row=c.base+clamp(z.dead?z.fall:z.rise,0,.9999)*c.n}}else{c=z.feed>0?CLIP.ZF:z.at?CLIP[z.at.k]:z.act===1?CLIP.ZA:z.mv?CLIP[z.ck]:CLIP.ZI;row=c.base+(z.at&&c===CLIP[z.at.k]?z.at.t:z.cyc)*c.n*.9999}
     const bw=fade(z,c,row),r=rigs[z.rb],o=e2<hr2&&r.hi.n<r.hi.max?r.hi:r.lo;if(o.n>=o.max)continue;
     const hy=e2<900&&!down&&z.feed<=0?hyaw(z,z.prey?Math.atan2(z.prey.x-z.x,z.prey.z-z.z):z.alert>0&&z.see?Math.atan2(P.x-z.x,P.z-z.z):z.yaw+Math.sin(time*.6+z.lp)*.5,4):0;
     put(o,z.x,z.z,z.yaw,z.s,row,z.dead&&z.gone<1.5?-(1.5-z.gone)*.3:0,z.c0,z.c1,z.c2,z.h1,z.h2,z.la,z.lf,1,down?0:z.roll,z.pr||0,bw,down?0:z.hit>0?-.45*z.hit/.3:z.mv?.07:0,hy);
     if(e2<1225)shadow(z.x,z.z,e2,z.s,down?(z.dk==='DF'?1:z.dk==='DB'?-.55:-1)*clamp(z.dead?z.fall:z.rise,.05,1):0,z.yaw)}
-  let nb=0,np=0;
+  let nb=0,np=0,ng=0;
   for(let i=0;i<people.length;i++){const q=people[i],ex=q.x-cx,ez=q.z-cz,e2=ex*ex+ez*ez;if(e2<.4||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;
     const dead=q.state==='dead',st=q.state;let c,row;
     if(dead){c=CLIP[q.dk];row=c.base+Math.min(.9999,q.fall)*c.n}
-    else{c=q.aim>0?CLIP.CA:q.cl>.05?CLIP.HL:q.pose===1?CLIP.HC:q.pose===2?CLIP[SITC[q.sv|0]]:q.sp>3.4?(q.hands&&st==='panic'?CLIP.HP:CLIP.HR):q.sp>1.9?CLIP.HJ:q.moving?(q.age===4?CLIP.HO:CLIP.HW):q.chat?CLIP.HT:q.phone===1?CLIP.HF:st==='look'&&q.alarm>.3?CLIP.HK:CLIP.HI;row=c.base+q.cyc*c.n*.9999}
+    else{const fg=q.aim>0&&!q.cop;c=q.cop?(q.sh>0?CLIP.CF:q.aim>0?CLIP.CA:CLIP.CG):fg?(q.at?CLIP[q.at.k]:CLIP.PG):q.cl>.05?CLIP.HL:q.pose===1?CLIP.HC:q.pose===2?CLIP[SITC[q.sv|0]]:q.sp>3.4?(q.hands&&st==='panic'?CLIP.HP:CLIP.HR):q.sp>1.9?CLIP.HJ:q.moving?(q.age===4?CLIP.HO:CLIP.HW):q.chat?CLIP.HT:q.phone===1?CLIP.HF:st==='look'&&q.alarm>.3?CLIP.HK:CLIP.HI;row=c.base+(c===CLIP.CF?1-q.sh/.26:fg&&q.at?q.at.t:q.cyc)*c.n*.9999}
     const bw=fade(q,c,row),r=rigs[q.rb],o=e2<hr2&&r.hi.n<r.hi.max?r.hi:r.lo;if(o.n>=o.max)continue;
     let want=null;   // where the head turns: at the thing they fear, back over the shoulder while fleeing, at you when you come close or raise the gun
     if(!dead&&e2<900&&q.pose!==1&&q.cl<=0){
@@ -2229,13 +2318,15 @@ function render(dt,time,rdt){
     put(o,q.x,q.z,q.yaw,q.s,row,q.cl>0?q.cl:q.vy||0,q.c0,q.c1,0,q.h1,q.h2,q.la,q.lf,dead&&!q.noTurn?clamp(1-q.t/3,0,1):0,0,q.pr||0,bw,dead?0:st==='stun'?-.3:st==='held'?-.2:clamp((q.sp-2)*.05,0,.17),dead?0:hyaw(q,want,6));
     if(e2<1225&&q.cl<=0)shadow(q.x,q.z,e2,q.s,dead?(q.dk==='DF'?1:q.dk==='DB'?-.55:-1)*clamp(q.fall,.05,1):0,q.yaw);
     if(e2<2500&&!dead){const sn=Math.sin(q.yaw),cs=Math.cos(q.yaw);
+      if(q.cop&&ng<CARRY.gun.count0&&GHAND[q.rb]){const g=GHAND[q.rb],k=Math.floor(row)*3,k2=Math.min(k+3,(c.base+c.n)*3),u=row%1,hx=mix(g[k],g[k2],u),hy=mix(g[k+1],g[k2+1],u),hz=mix(g[k+2],g[k2+2],u),kf=q.sh>0?1-q.sh/.26:1;
+        _d.position.set(q.x+(hx*cs+(hz+.07)*sn)*q.s,hy*q.s,q.z+((hz+.07)*cs-hx*sn)*q.s);_d.rotation.order='YXZ';_d.rotation.set(c===CLIP.CG?.75:-.7*Math.min(1,kf*9)*(1-kf)*(1-kf),q.yaw,0);_d.scale.setScalar(1.1);_d.updateMatrix();_d.rotation.order='XYZ';CARRY.gun.setMatrixAt(ng++,_d.matrix)}
       if(q.bag&&nb<CARRY.bag.count0){_d.position.set(q.x-cs*.27*q.s,.56*q.s+Math.sin(q.cyc*12.6)*.02*q.moving,q.z+sn*.27*q.s);_d.rotation.set(0,q.yaw,0);_d.scale.set(1,1,1);_d.updateMatrix();CARRY.bag.setMatrixAt(nb,_d.matrix);CARRY.bag.setColorAt(nb,_c.setHSL(q.bagH,.25,.78));nb++}
       if(q.phone&&np<CARRY.phone.count0){const up=q.phone===2;_d.position.set(q.x+sn*(up?.38:.3)*q.s-(up?0:cs*.16*q.s),(up?1.52:1.17)*q.s,q.z+cs*(up?.38:.3)*q.s+(up?0:sn*.16*q.s));_d.rotation.set(up?0:-.9,q.yaw,0);_d.scale.set(1,1,1);_d.updateMatrix();CARRY.phone.setMatrixAt(np,_d.matrix);np++}}}
   for(let i=0;i<flowA.length;i++){const a=flowA[i],ex=a.x-cx,ez=a.z-cz,e2=ex*ex+ez*ez;if(e2<.8||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;const c=a.run?CLIP.HR:CLIP.HW,r=rigs[a.rb],o=e2<hr2&&r.hi.n<r.hi.max?r.hi:r.lo;if(o.n>=o.max)continue;
     put(o,a.x,a.z,a.yaw,a.s,c.base+a.cyc*c.n*.9999,0,a.c0,0,0,0,0,0,0,0,0,0,0,a.run?.12:0,0);if(e2<500)shadow(a.x,a.z,e2,a.s,0,a.yaw)}
   if(!P.car)shadow(P.x,P.z,0,1,0,P.yaw);
   shadowM.count=shN;shadowM.instanceMatrix.needsUpdate=true;shadowM.instanceColor.needsUpdate=true;
-  CARRY.bag.count=nb;CARRY.phone.count=np;CARRY.bag.instanceMatrix.needsUpdate=CARRY.phone.instanceMatrix.needsUpdate=true;if(CARRY.bag.instanceColor)CARRY.bag.instanceColor.needsUpdate=true;
+  CARRY.gun.count=ng;CARRY.gun.instanceMatrix.needsUpdate=true;CARRY.bag.count=nb;CARRY.phone.count=np;CARRY.bag.instanceMatrix.needsUpdate=CARRY.phone.instanceMatrix.needsUpdate=true;if(CARRY.bag.instanceColor)CARRY.bag.instanceColor.needsUpdate=true;
   {let hiT=0;for(const r of rigs)hiT+=r.hi.n;hrK=hiT>Q.hiN?Math.max(.3,hrK*.93):hiT<Q.hiN*.8?Math.min(1,hrK*1.03):hrK}   // too many people in full detail: pull the radius in a little, and let it back out when there is room
   for(const r of rigs)for(const o of[r.hi,r.lo]){o.g.instanceCount=o.n;o.m.visible=o.n>0||!READY;if(!o.n)continue;o.I.clearUpdateRanges();o.I.addUpdateRange(0,o.n*19);o.I.needsUpdate=true}   // a rig nobody is using this frame is hidden, so the renderer does not set it up for nothing
   for(let i=0;i<pickups.length;i++)pickups[i].g.children[pickups[i].g.children.length-1].material.opacity=.18+.08*Math.sin(performance.now()/300+i);
@@ -2248,7 +2339,7 @@ function render(dt,time,rdt){
     _d.position.set(w.x,.13+Math.abs(Math.sin(time*2.2+w.ph))*gust*.35,w.z);_d.rotation.set(Math.sin(w.a)*gust*.7,w.a,Math.cos(w.a*.7)*gust*.5);_d.scale.set(.24,1,.34);_d.updateMatrix();windM.setMatrixAt(i,_d.matrix)}
   windM.instanceMatrix.needsUpdate=true;
   updFx(dt);
-  for(const t of tracers)if(t.visible){t.material.opacity-=dt*12;if(t.material.opacity<=0)t.visible=false}
+  updGunFx(dt);
   for(const b of booms)if(b.t<1){b.t+=dt*2.6;b.m.scale.setScalar(b.r*(.3+b.t*.9));b.m.material.opacity=Math.max(0,.85*(1-b.t));if(b.t>=1)b.m.visible=false}
   flashL.intensity*=Math.exp(-16*dt);grade.uniforms.uT.value=time%100;
   if(Q.refl)renderRefl();else RU.k.value=0;
@@ -2388,4 +2479,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,lampOff,fire,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,get quality(){return QN},get Q(){return Q}}});
