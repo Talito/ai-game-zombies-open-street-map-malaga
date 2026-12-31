@@ -1485,7 +1485,25 @@ const CYCLE=360;
 const input={mx:0,my:0,fire:false,held:false,run:false,aim:false};
 let landmarks=[];
 const ICO={aim:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5" stroke="currentColor" stroke-width="1.500"/></svg>',fire:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M6 15V7c0-3 1-5 2-6 1 1 2 3 2 6v8z"/></svg>',mach:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M2 14l1.500-1.500 1 1L3 15zM5 11 13 1.500c1 1.500 1 3 .2 4.300L6.200 12.200z"/></svg>',rel:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4v2.500L12 3 8 0z"/></svg>',swap:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M4 1 1 4l3 3V5h8V3H4zM12 9v2H4v2h8v2l3-3z"/></svg>',push:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M5 15V8L3.500 9.500 2.500 8.500 6 4h1V1.500h1.500V7h1V2.500H11V7h1V4h1.500v7c0 2.500-1.500 4-4 4z"/></svg>',bot:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M6.500 1h3v3L11 6.500V14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6.500L6.500 4z"/></svg>',heart:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M8 14.200 2.300 8.600a3.600 3.600 0 0 1 5.100-5.100l.6.6.6-.6a3.600 3.600 0 0 1 5.100 5.100z"/></svg>',pist:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M1 4h13v3H8.500l-1 2H5.500v4h-3V8H1z"/></svg>',long:'<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><path d="M0 6h11l5 1v2h-6l-1 1H6.500v3H4V9.500H0z"/></svg>'};
-function toast(t,ms=2600){const e=$('toast');let m;if((m=/(\d+)\s*(loose |)(rounds|cartridges)/i.exec(t)))t=ICO.fire+' +'+m[1];else if(/^<svg/.test(t)){}else if(/bottle/i.test(t)&&!/^“/.test(t))t=ICO.bot+' +1';else if(/^“[^”]*”/.test(t))t=/^“[^”]*”/.exec(t)[0];else return;e.innerHTML=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,ms)}
+// Written messages, in the manner of Volta (github.com/jcllobet/volta): a notice at the top with a bold title and a line under it, and what people say
+// in a bubble over their head, the line as spoken with its meaning underneath.
+const EN={'¡Eh! ¡Déjala en paz!':'Hey! Leave her alone!','¡Suéltala!':'Let her go!','¡Asesino!':'Murderer!','¡Suéltame!':'Let go of me!','¿Tú de qué vas?':'What is your problem?','Vale. Voy contigo.':'All right. I am coming with you.','No me dejes aquí.':'Do not leave me here.','¿Qué dices, chaval?':'What are you talking about, kid?','Déjame en paz.':'Leave me alone.'};
+const SAY={q:null,t:0,x:0,y:1.8,z:0};
+function say(q,line){line=line.replace(/^“|”$/g,'');const m=/^Voy a (.+)\.$/.exec(line),e=$('says');e.children[0].textContent=line;e.children[1].textContent=EN[line]||(m?'I am going to '+m[1]+'.':'');
+  SAY.q=q;SAY.t=clamp(.9+line.length*.055,1.3,4);e.classList.remove('off')}
+function sayAt(dt){if(SAY.t<=0)return;const e=$('says'),q=SAY.q;SAY.t-=dt;if(SAY.t<=0){e.classList.add('off');return}
+  if(q&&!q.gone){SAY.x=q.x;SAY.z=q.z;SAY.y=(q.state==='dead'?.6:1.9)*(q.s||1)+(q.cl||0)}   // follows the head; stays where it was if they are gone
+  v3.set(SAY.x,SAY.y,SAY.z).project(cam);const W=innerWidth,H=innerHeight,back=v3.z>1,d=Math.hypot(SAY.x-cam.position.x,SAY.z-cam.position.z),k=clamp(1.05-d/60,.72,1);
+  let x=(v3.x*.5+.5)*W,y=(-v3.y*.5+.5)*H;if(back){x=x<W/2?W-70:70;y=H*.4}   // behind you: pinned to the side they are on
+  e.style.transform=`translate(${clamp(x,90,W-90)}px,${clamp(y,70,H-90)}px) translate(-50%,-100%) scale(${k.toFixed(2)})`}
+// toast(text, ms, who): quoted words go to the speaker's bubble; "A: b" or "A. b" becomes a title and a line; things picked up lead with their icon
+function toast(t,ms=2600,who){const e=$('toast');let m,title=t,body='';
+  if((m=/^“([^”]*)”\s*(.*)$/.exec(t))){if(who){say(who,m[1]);if(!m[2])return;t=title=m[2]}else{title=m[1];body=m[2]}}
+  if((m=/(\d+)\s*(loose |)(rounds|cartridges)/i.exec(t))&&!/^Out of/.test(t)){title=ICO.fire+' +'+m[1];body=/^\+?\d+ rounds$/.test(t)?'':t}
+  else if(/^<svg/.test(t)){}
+  else if(/bottle/i.test(t)&&!/^An empty/.test(t)){title=ICO.bot+' +1';body=t==='A bottle'?'':t}
+  else if(!body&&(m=/^(.{3,40}?)(: |\. | — )(.+)$/.exec(t))){title=m[1];body=m[3]}
+  e.children[0].innerHTML=title;e.children[1].innerHTML=body;e.classList.remove('off');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add('off'),Math.max(ms,1500+t.replace(/<[^>]*>/g,'').length*45))}
 const ZT=[[.85,.55,.5],[.6,.8,.58],[.62,.72,.78],[.7,.74,.6]];
 function spawnZombieAt(n,alert,rig){
   const r=Math.random(),type=r<.04+day*.008?2:r>.985-day*.004&&day>=2?3:0,v=rnd(.45,.85),tt=ZT[rnd(4)|0];
@@ -1843,8 +1861,8 @@ function useDone(T){const o=T.o,r=Math.random();
     case'snatch':if(!o.bag)break;o.bag=false;if(r<.55){const n=3+(rnd(4)|0);P.ammo+=n;heal(6,'Their shopping. Under the bread: '+n+' rounds')}else heal(12,'Their shopping: bread, oranges, a carton of milk');o.asked=true;P.rep--;o.thX=P.x;o.thZ=P.z;react(o,1);break;
     case'ask':{o.asked=true;const st=o.state,ch=(st==='panic'||st==='wary'||st==='hide'?.75:st==='look'?.5:.3)*(o.kind==='obliv'?.4:1)+P.rep*.12;
       if(P.followers>=8)toast('You cannot look after any more people',1800);
-      else if(r<ch){unseat(o);o.state='follow';o.phone=0;o.chat=null;o.hidden=false;o.pose=0;if(o.bag){o.bag=false;dropBag(o)}for(const c of people)if(c.guard===o)c.asked=true;toast(['“Vale. Voy contigo.”','“No me dejes aquí.”','They nod and fall in behind you'][rnd(3)|0],1900);sfx.pick()}
-      else toast(st==='calm'||st==='sit'?[o.plan?'“Voy a '+dests()[o.plan[o.pi]].name+'.” They keep walking.':'“¿Qué dices, chaval?” They don’t believe you. Not yet.','They look at the gun and step back','“Déjame en paz.”'][rnd(3)|0]:'They are too frightened to listen',2400)}break;
+      else if(r<ch){unseat(o);o.state='follow';o.phone=0;o.chat=null;o.hidden=false;o.pose=0;if(o.bag){o.bag=false;dropBag(o)}for(const c of people)if(c.guard===o)c.asked=true;toast(['“Vale. Voy contigo.”','“No me dejes aquí.”','They nod and fall in behind you'][rnd(3)|0],1900,o);sfx.pick()}
+      else toast(st==='calm'||st==='sit'?[o.plan?'“Voy a '+dests()[o.plan[o.pi]].name+'.” They keep walking.':'“¿Qué dices, chaval?” They don’t believe you. Not yet.','They look at the gun and step back','“Déjame en paz.”'][rnd(3)|0]:'They are too frightened to listen',2400,o)}break;
     case'shop':{o.done=true;const w=o.word,h=o.h;
       if(o.shut){if(h<.14)heal(45,'A pharmacy. Dressings and painkillers');else if(h<.32)heal(25,'A grocer’s. You eat standing up');else if(h<.44){P.bottles+=2;heal(10,'A bar. Two bottles and a plate of cold tortilla')}else if(h<.86){const n=12+(rnd(10)|0);P.ammo+=n;toast('A hunting shop: '+n+' rounds under the counter',2600);sfx.pick()}else toast('Stripped bare. Somebody got here first.',2200)}
       else if(w==='FARMACIA')heal(30,'From the pharmacy shelves');else if(w&&/BAR|CAF|TAPAS|HELAD|PANAD|SUPER/.test(w))heal(15,'Food off the counter');else if(w&&/ESTANCO|24H|LOTER/.test(w)){P.bottles++;toast('A bottle from the fridge',1600);sfx.pick()}
@@ -1992,7 +2010,7 @@ const zC=new Grid(7,48),pG=new Grid(2.5,128);
 let grace=0,panT=0;
 let wave=0,waveT=38,waveOn=false,waveN=0,waveLeft=0,waveAge=0,waveX=0,waveZ=0,waveChk=0,waveWarn=false;
 const COMP=['north','north-east','east','south-east','south','south-west','west','north-west'];
-function announce(title,sub,ms=4500,cls=''){const e=$('ann');e.children[0].textContent=title;e.children[1].textContent='';e.className='hud show '+cls;clearTimeout(announce.t);announce.t=setTimeout(()=>{e.className='hud'},ms)}
+function announce(title,sub,ms=4500,cls=''){const e=$('ann');e.children[0].textContent=title;e.children[1].textContent=sub||'';e.className='hud show '+cls;clearTimeout(announce.t);announce.t=setTimeout(()=>{e.className='hud'},ms)}
 const COPB=[],polCars=[];
 // when a horde is reported, two patrol cars block the street between it and you and the officers hold the line: they shoot, and they can be overrun
 function policeCar(x,z,a){const T=CARS[15];if(!T)return;const n=T.pos.length/3,col=new Float32Array(n*3);let top=0;for(let i=0;i<n;i++){const tn=T.tint[i];col[i*3]=tn?.9:T.col[i*3];col[i*3+1]=tn?.9:T.col[i*3+1];col[i*3+2]=tn?.87:T.col[i*3+2];top=Math.max(top,T.pos[i*3+1])}
@@ -2069,7 +2087,7 @@ function unstick(q){if(q.tx===undefined||vaultCar(q,.25))return;let ax=q.tx-q.x,
     q.node=bn>=0?bn:n;q.tx=NX[q.node];q.tz=NZ[q.node]}
   const sd=Math.random()<.5?.3:-.3;q.x-=az*sd;q.z+=ax*sd;q.stk=1}
 // Somebody you have wronged, or whose child or partner you have: they come for you with their fists
-function provoke(q,line){if(!q||q.gone||q.state==='dead'||q.state==='held'||q.kid||q.cop||q.cl>0||q.pole||q.vl)return false;unseat(q);q.pose=0;q.hidden=false;q.phone=0;q.chat=null;q.so=null;q.guard=null;q.asked=true;q.cor=0;q.ang=rnd(9,15);q.state='wary';q.node=-1;if(q.bag){q.bag=false;dropBag(q)}if(line)toast(line,1800);return true}
+function provoke(q,line){if(!q||q.gone||q.state==='dead'||q.state==='held'||q.kid||q.cop||q.cl>0||q.pole||q.vl)return false;unseat(q);q.pose=0;q.hidden=false;q.phone=0;q.chat=null;q.so=null;q.guard=null;q.asked=true;q.cor=0;q.ang=rnd(9,15);q.state='wary';q.node=-1;if(q.bag){q.bag=false;dropBag(q)}if(line)say(q,line);return true}
 function kin(v,line){for(const o of people)if(o!==v&&(o.guard===v||v.guard===o)&&(o.x-v.x)**2+(o.z-v.z)**2<400)provoke(o,line)}
 function angryAI(q,dt){const dx=P.x-q.x,dz=P.z-q.z,d=Math.hypot(dx,dz)||1;q.ang-=dt;q.moving=0;q.sp=0;
   if(q.ang<=0||d>32||P.car||P.cl>1||state!=='play'){q.ang=0;q.aim=0;q.thX=P.x;q.thZ=P.z;q.state='panic';q.fear=rnd(6,10);q.node=-1;q.seenT=0;return}
@@ -2395,6 +2413,7 @@ function render(dt,time,rdt){
   updGunFx(dt);
   for(const b of booms)if(b.t<1){b.t+=dt*2.6;b.m.scale.setScalar(b.r*(.3+b.t*.9));b.m.material.opacity=Math.max(0,.85*(1-b.t));if(b.t>=1)b.m.visible=false}
   flashL.intensity*=Math.exp(-16*dt);fin.uniforms.uT.value=time%100;
+  sayAt(rdt);
   if(Q.refl)renderRefl();else RU.k.value=0;
   if(shTick--<=0){renderer.shadowMap.needsUpdate=true;shTick=Q.se-1}
   if(POST)composer.render(dt);else renderer.render(scene,cam);
@@ -2406,7 +2425,7 @@ function drawMag(){const Wp=WEAP[P.w],n=P.mags[P.w],k=P.w+'|'+n+'|'+(P.rel>0?1:0
 function hud(dt){
   if(P.act)$('useB').style.width=Math.min(100,P.act.t/P.act.T.hold*100)+'%';
   hudT-=dt;if(hudT>0)return;hudT=.12;
-  const h=(21+tday*9)%24,hh=h|0,mm2=((h-hh)*60|0);$('day').textContent=`NIGHT ${day} · ${String(hh).padStart(2,'0')}:${String(mm2-mm2%10).padStart(2,'0')}`;
+  const h=(21+tday*9)%24,hh=h|0,mm2=((h-hh)*60|0);$('day').textContent=`Night ${day} · ${String(hh).padStart(2,'0')}:${String(mm2-mm2%10).padStart(2,'0')}`;
   $('hp').firstChild.style.width=P.hp+'%';$('hpt').textContent=Math.ceil(P.hp);$('st').firstChild.style.width=P.st+'%';$('st').style.opacity=P.tired?.45:1;
   $('kN').textContent=kills;$('cN').textContent=civK;$('cC').style.display=civK?'':'none';
   const Wp=WEAP[P.w];{const wk=P.car?'c'+Math.round(Math.abs(P.car.v)*3.6):P.mags[P.w]<=0&&P.ammo<Wp.cost?'m':'w'+P.w;if(wk!==hud.wk){hud.wk=wk;$('wname').innerHTML=P.car?wk.slice(1)+' km/h':wk==='m'?ICO.mach:P.w?ICO.long:ICO.pist}}$('ammo').textContent=P.ammo;drawMag();
@@ -2419,9 +2438,9 @@ function hud(dt){
   else{$('arrow').style.visibility='hidden';$('objt').textContent='Next drop incoming…'}
   nameT-=.12;if(nameT<=0){nameT=.6;let bd=1e9,bn=-1;for(const s of roadSegs){const mx=(s[0]+s[2])/2-P.x,mz=(s[1]+s[3])/2-P.z;if(mx*mx+mz*mz>6400)continue;const ex=s[2]-s[0],ez=s[3]-s[1],l2=ex*ex+ez*ez;let t=l2?((P.x-s[0])*ex+(P.z-s[1])*ez)/l2:0;t=clamp(t,0,1);const d=(P.x-s[0]-ex*t)**2+(P.z-s[1]-ez*t)**2;if(d<bd&&W.names[s[4]]){bd=d;bn=s[4]}}
     $('street').textContent=bn>=0&&bd<900?W.names[bn]:'Málaga'}
-  {const wv=$('wave');if(waveOn){const dx=waveX-P.x,dz=waveZ-P.z;wvMax=0;$('wvL').textContent='WAVE '+wave;$('wvT').textContent=waveLeft;$('wvU').textContent='left of '+waveN;$('wvB').style.width=(waveN?clamp(waveLeft/waveN,0,1)*100:0)+'%';
+  {const wv=$('wave');if(waveOn){const dx=waveX-P.x,dz=waveZ-P.z;wvMax=0;$('wvL').textContent='Wave '+wave;$('wvT').textContent=waveLeft;$('wvU').textContent='left of '+waveN;$('wvB').style.width=(waveN?clamp(waveLeft/waveN,0,1)*100:0)+'%';
       $('wvS').innerHTML=`<span style="display:inline-block;transform:rotate(${-(Math.atan2(dx,dz)-P.yaw)}rad)">▲</span> ${Math.round(Math.hypot(dx,dz))} m`;wv.classList.add('on');wv.classList.remove('soon')}
-    else{const s=Math.max(0,Math.ceil(waveT));if(waveT>wvMax)wvMax=waveT;$('wvL').textContent='WAVE '+(wave+1)+' IN';$('wvT').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');$('wvU').textContent='';$('wvB').style.width=clamp(waveT/(wvMax||1),0,1)*100+'%';$('wvS').textContent='';wv.classList.remove('on');wv.classList.toggle('soon',s<=10)}}
+    else{const s=Math.max(0,Math.ceil(waveT));if(waveT>wvMax)wvMax=waveT;$('wvL').textContent='Wave '+(wave+1)+' in';$('wvT').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');$('wvU').textContent='';$('wvB').style.width=clamp(waveT/(wvMax||1),0,1)*100+'%';$('wvS').textContent='';wv.classList.remove('on');wv.classList.toggle('soon',s<=10)}}
   panT-=.12;if(panT<=0){panT=.7;let n=0,sx=0,sz=0;for(const q of people)if(q.state==='panic'&&(q.x-P.x)**2+(q.z-P.z)**2<1300){n++;sx+=q.thX;sz+=q.thZ}   // say where the fear is coming from, so a running crowd makes sense
     if(n>=5&&!zombies.some(z=>!z.dead&&z.see&&(z.x-P.x)**2+(z.z-P.z)**2<900)){const dx=sx/n-P.x,dz=sz/n-P.z;if(dx*dx+dz*dz>64){toast('People are running from something to the '+COMP[(Math.round(Math.atan2(dx,-dz)/(Math.PI/4))+8)%8],2600);panT=14}}}
   if(TOUCH)$('bAim').classList.toggle('on',input.aim);
