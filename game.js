@@ -1,4 +1,4 @@
-import {THREE,GLTFLoader,EffectComposer,RenderPass,UnrealBloomPass,ShaderPass,OutputPass,SkeletonUtils} from './lib/vendor.js';
+import {THREE,GLTFLoader,EffectComposer,RenderPass,UnrealBloomPass,ShaderPass,SkeletonUtils} from './lib/vendor.js';
 
 const $=id=>document.getElementById(id);
 const TOUCH=matchMedia('(pointer:coarse)').matches;
@@ -180,15 +180,15 @@ const canHDR=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensi
 // Picture quality is a ladder of levels. A step changes only render-target sizes, which passes run and how much is drawn; nothing that
 // would make a shader rebuild. That lets the game move along the ladder while you play without stalling.
 const POST=canHDR,DPR=devicePixelRatio||1;
-const QL=[   // pr pixel ratio · aa MSAA · refl wet-ground reflections · ao contact shadows · bloom · sh sun shadow map, redrawn every se frames · det small things cast shadows · close-up people: hiSh shadows, hiR radius, hiN how many · far crowd distance · sf everybody inside this radius is simulated every frame, the rest every other frame · bl bloom buffer scale
-  {pr:.7,  aa:0,refl:0,ao:0,bloom:0,bl:.5,sh:1024,se:3,det:0,hiSh:0,hiR:7, hiN:6,  far:110,sf:30},
-  {pr:.85, aa:0,refl:0,ao:0,bloom:0,bl:.5,sh:1024,se:2,det:0,hiSh:0,hiR:9, hiN:10, far:150,sf:40},
-  {pr:1,   aa:0,refl:0,ao:0,bloom:1,bl:.5,sh:2048,se:1,det:0,hiSh:1,hiR:11,hiN:14, far:1e3,sf:60},
-  {pr:1.25,aa:0,refl:0,ao:0,bloom:1,bl:.5,sh:2048,se:1,det:1,hiSh:1,hiR:13,hiN:22, far:1e3,sf:60},
-  {pr:1.5, aa:0,refl:0,ao:1,bloom:1,bl:1, sh:2048,se:1,det:1,hiSh:1,hiR:20,hiN:60, far:1e3,sf:90},
-  {pr:1.5, aa:4,refl:1,ao:1,bloom:1,bl:1, sh:2048,se:1,det:1,hiSh:1,hiR:20,hiN:1e3,far:1e3,sf:1e4}];
+const QL=[   // pr pixel ratio · aa MSAA · refl wet-ground reflections · ao contact shadows · bloom · sh sun shadow map, redrawn every se frames · det small things cast shadows · close-up people: hiSh shadows, hiR radius, hiN how many · far crowd distance · sf everybody inside this radius is simulated every frame, the rest every other frame · bl bloom buffer scale · fin how much of the finish runs (see the finish pass)
+  {pr:.7,  aa:0,refl:0,ao:0,bloom:0,bl:.5,sh:1024,se:3,det:0,hiSh:0,hiR:7, hiN:6,  far:110,fin:0,sf:30},
+  {pr:.85, aa:0,refl:0,ao:0,bloom:0,bl:.5,sh:1024,se:2,det:0,hiSh:0,hiR:9, hiN:10, far:150,fin:0,sf:40},
+  {pr:1,   aa:0,refl:0,ao:0,bloom:1,bl:.5,sh:2048,se:1,det:0,hiSh:1,hiR:11,hiN:14, far:1e3,fin:1,sf:60},
+  {pr:1.25,aa:0,refl:0,ao:0,bloom:1,bl:.5,sh:2048,se:1,det:1,hiSh:1,hiR:13,hiN:22, far:1e3,fin:2,sf:60},
+  {pr:1.5, aa:0,refl:0,ao:1,bloom:1,bl:1, sh:2048,se:1,det:1,hiSh:1,hiR:20,hiN:60, far:1e3,fin:2,sf:90},
+  {pr:1.5, aa:4,refl:1,ao:1,bloom:1,bl:1, sh:2048,se:1,det:1,hiSh:1,hiR:20,hiN:1e3,far:1e3,fin:2,sf:1e4}];
 const QMAX=TOUCH?3:QL.length-1,QMAN={low:1,med:TOUCH?2:3,high:QMAX};
-if(TOUCH)for(const q of QL){q.pr=Math.min(q.pr,1.25);q.aa=q.refl=q.ao=0;q.sh=1024;q.det=1;q.hiSh=1;q.hiR=Math.min(q.hiR,11);q.hiN=1e3;q.far=Math.min(q.far,130);q.sf=1e4;q.bl=1}   // phones keep the settings they were tuned with
+if(TOUCH)for(const q of QL){q.pr=Math.min(q.pr,1.25);q.aa=q.refl=q.ao=0;q.sh=1024;q.det=1;q.hiSh=1;q.hiR=Math.min(q.hiR,11);q.hiN=1e3;q.far=Math.min(q.far,130);q.sf=1e4;q.bl=1;q.fin=0}   // phones keep the settings they were tuned with
 const GPU=(()=>{try{const g=renderer.getContext(),e=g.getExtension('WEBGL_debug_renderer_info');return e?String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)):''}catch(e){return''}})();
 // where to start: a fixed choice from the menu, else the level the last visit settled on, else a guess from the graphics card (the governor corrects it within seconds)
 const qStart=()=>QMAN[cfg.q]!==undefined?QMAN[cfg.q]:clamp(cfg.ql>=0?cfg.ql|0:TOUCH||/NVIDIA|GeForce|RTX|Quadro|Radeon (RX|Pro)|Arc\(TM\)|Apple M\d+ (Pro|Max|Ultra)/i.test(GPU)?QMAX:3,0,QMAX);
@@ -213,22 +213,50 @@ const ao=new ShaderPass({uniforms:{tDiffuse:{value:null},tDepth:{value:null},uPI
       gl_FragColor=vec4(col.rgb*(1.-occ*(1.-smoothstep(1.2,3.,l))),col.a);}`});
 ao.render=function(r,w,rd,dt,m){this.uniforms.tDepth.value=rd.depthTexture;this.uniforms.uP.value.z=cam.projectionMatrix.elements[5];ShaderPass.prototype.render.call(this,r,w,rd,dt,m)};ao.enabled=!TOUCH;composer.addPass(ao);
 const san=new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform sampler2D tDiffuse;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(any(isnan(c.rgb))||any(isinf(c.rgb)))c.rgb=vec3(0.);gl_FragColor=vec4(clamp(c.rgb,0.,40.),1.);}'});composer.addPass(san);
-const bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.55,.7,.82);composer.addPass(bloom);
-composer.addPass(new OutputPass());
-const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uT:{value:0},uPx:{value:new THREE.Vector2(.001,.001)}},
-  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`uniform sampler2D tDiffuse;uniform float uT;uniform vec2 uPx;varying vec2 vUv;
-    void main(){vec2 c=vUv-.5;float r2=dot(c,c);vec2 o=c*r2*.009;
-      vec3 col=vec3(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-o).b);
-      {vec3 m=vec3(0.);for(int i=0;i<8;i++){float a=float(i)*.7854+.3;m+=texture2D(tDiffuse,vUv+vec2(cos(a),sin(a))*uPx*(mod(float(i),2.)<.5?13.:30.)).rgb;}col+=clamp(col-m*.125,-.1,.1)*.32;}   // local contrast, as in a processed photograph
-      float l=dot(col,vec3(.299,.587,.114));col=mix(vec3(l),col,1.1);
-      col=(col-.5)*1.12+.5;col=mix(col*vec3(.94,1.,1.08),col*vec3(1.06,1.,.94),smoothstep(.1,.6,l));   // cool shadows, warm highlights
-      col*=1.-r2*.95;
-      float n=fract(sin(dot(gl_FragCoord.xy+uT*61.,vec2(12.9898,78.233)))*43758.5453);col+=(n-.5)*.035;
-      gl_FragColor=vec4(col,1.);}`});
-composer.addPass(grade);
+const bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.7,.7,.82);composer.addPass(bloom);
+// The finish: everything between the lit scene and the screen, in one pass (it replaces three.js's tone mapping). The method follows Volta
+// (github.com/jcllobet/volta, MIT): the eye adapts to how bright the street is, deep shade is opened and bright areas held back the way a phone
+// joins two exposures, then a film curve (AgX colours with an S-curve in place of its flat one), split toning, and grain in the dark only.
+// What a level can afford is chosen by the uniform uFin, never by a different shader: 0 curve only, 1 adds the eye and sharpening, 2 adds the local exposure.
+const VQ='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+const aroundRT=new THREE.WebGLRenderTarget(48,27,{type:THREE.HalfFloatType,depthBuffer:false}),eyeRT=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
+// a very small, very blurred copy of the picture: how bright it is around each place
+const aroundP=new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:VQ,fragmentShader:`uniform sampler2D tDiffuse;varying vec2 vUv;
+  void main(){vec3 s=vec3(0.);for(int j=0;j<4;j++)for(int i=0;i<4;i++)s+=min(texture2D(tDiffuse,vUv+(vec2(float(i),float(j))-1.5)*vec2(.0052,.0093)).rgb,vec3(8.));gl_FragColor=vec4(s/16.,1.);}`});
+// the eye: one pixel holding the exposure. It measures the middle of the picture more than its edges and moves toward what it wants a little each frame (alpha is how far)
+const eyeP=new ShaderPass({uniforms:{tA:{value:null},uKey:{value:.2},uK:{value:1}},vertexShader:VQ,fragmentShader:`uniform sampler2D tA;uniform float uKey,uK;
+  void main(){float s=0.,n=0.;for(int j=0;j<7;j++)for(int i=0;i<9;i++){vec2 q=(vec2(float(i),float(j))+.5)/vec2(9.,7.);float g=1.3-length(q-vec2(.5,.48));s+=log(clamp(dot(texture2D(tA,q).rgb,vec3(.2126,.7152,.0722)),.01,6.))*g;n+=g;}
+    gl_FragColor=vec4(clamp(pow(uKey/exp(s/n),.56),.6,2.3),0.,0.,uK);}`});
+eyeP.material.transparent=true;eyeP.material.blending=THREE.NormalBlending;eyeP.material.depthTest=eyeP.material.depthWrite=false;
+const fin=new ShaderPass({uniforms:{tDiffuse:{value:null},tA:{value:null},tE:{value:null},uT:{value:0},uFin:{value:0},uEx:{value:1},uOpen:{value:.2},uFlat:{value:1},uPx:{value:new THREE.Vector2(.001,.001)},uLook:{value:new THREE.Vector4(2.05,1.2,1.4,1.3)}},
+  vertexShader:VQ,
+  fragmentShader:`uniform sampler2D tDiffuse,tA,tE;uniform float uT,uFin,uEx,uOpen,uFlat;uniform vec2 uPx;uniform vec4 uLook;varying vec2 vUv;
+    vec3 film(vec3 c){c=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104)*c;float p=uLook.x*.84;
+      c=pow(max(c,1e-7),vec3(p));c=pow(min(1.05*c/(c+pow(.25,p)*5.774),1.),vec3(1./2.2));c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,uLook.y);
+      return clamp(mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116)*c,0.,1.);}
+    void main(){vec2 at=vUv-.5;vec3 m=texture2D(tDiffuse,vUv).rgb,c=m;float opened=uFlat;   // uFlat: the exposure used where the eye does not run
+      if(uFin>.5){float edge=smoothstep(.16,.52,dot(at,at));   // sharp in the middle, a little soft and fringed toward the corners, as through a lens
+        vec3 n=texture2D(tDiffuse,vUv+vec2(0.,uPx.y)).rgb,s=texture2D(tDiffuse,vUv-vec2(0.,uPx.y)).rgb,w=texture2D(tDiffuse,vUv-vec2(uPx.x,0.)).rgb,e=texture2D(tDiffuse,vUv+vec2(uPx.x,0.)).rgb;
+        c=clamp(m+(4.*m-n-s-w-e)*mix(.2,-.17,edge),min(m,min(min(n,s),min(w,e)))*.97,max(m,max(max(n,s),max(w,e)))*1.03);
+        if(edge>.02){vec2 o=at*edge*2.6*uPx;c.r+=(texture2D(tDiffuse,vUv-o).r-m.r)*.8;c.b+=(texture2D(tDiffuse,vUv+o).b-m.b)*.8;}
+        opened=texture2D(tE,vec2(.5)).r;}
+      c*=uEx*opened;{vec2 q=at*vec2(1.,.8);c*=1.-dot(q,q)*.6;}
+      if(uFin>1.5){float ar=dot(texture2D(tA,vUv).rgb,vec3(.3,.59,.11))*uEx*opened;   // dark surroundings are opened, bright ones held back
+        c*=mix(mix(1.,clamp(pow(.22/max(ar,.01),.62),1.,3.2),uOpen),pow(clamp(ar,.5,1.7)*2.,-.4),smoothstep(.3,.6,ar));}
+      c=film(max(c,0.));float l=dot(c,vec3(.2126,.7152,.0722));
+      c+=uLook.z*vec3(-.012,.003,.015)*(1.-l)*smoothstep(0.,.25,l)+uLook.w*vec3(.018,.005,-.02)*l*(1.-l*l*l*.9);   // cool shadows, warm highlights
+      vec2 g=gl_FragCoord.xy+fract(uT)*vec2(61.,37.);float gr=fract(sin(dot(g,vec2(12.9898,78.233)))*43758.5453)+fract(sin(dot(g,vec2(39.346,11.135)))*24634.6345)-1.;
+      c+=gr*(.0035+.019*pow(1.-l,3.)*smoothstep(-.02,.06,l));
+      gl_FragColor=vec4(c,1.);}`});
+let eyeT=0,eyeSet=false;
+fin.render=function(r,w,rd,dt,m){const u=this.uniforms;u.uFin.value=Q.fin;
+  if(Q.fin>0){const now=performance.now(),k=eyeSet?1-Math.exp(-Math.min(.1,(now-eyeT)/1000)*1.6):1,ac=r.autoClear;eyeT=now;eyeSet=true;
+    aroundP.uniforms.tDiffuse.value=rd.texture;r.setRenderTarget(aroundRT);aroundP.fsQuad.render(r);
+    eyeP.uniforms.uK.value=k;eyeP.uniforms.uKey.value=FIN.key/u.uEx.value;r.autoClear=false;r.setRenderTarget(eyeRT);eyeP.fsQuad.render(r);r.autoClear=ac}else eyeSet=false;
+  ShaderPass.prototype.render.call(this,r,w,rd,dt,m)};
+const FIN={key:.1,eyeRT};composer.addPass(fin);eyeP.uniforms.tA.value=fin.uniforms.tA.value=aroundRT.texture;fin.uniforms.tE.value=eyeRT.texture;   // set here: a pass copies its uniforms, and a render target's texture cannot be copied
 let baseFov=58;
-function resize(){const w=innerWidth,h=innerHeight;renderer.setPixelRatio(PR);renderer.setSize(w,h,false);composer.setPixelRatio(PR);composer.setSize(w,h);if(Q.bl<1)bloom.setSize(Math.floor(w*PR*Q.bl),Math.floor(h*PR*Q.bl));RU.res.value.set(1/Math.floor(w*PR),1/Math.floor(h*PR));if(reflRT)reflRT.setSize(Math.floor(w*PR/2),Math.floor(h*PR/2));grade.uniforms.uPx.value.set(1/w,1/h);ao.uniforms.uP.value.set(h/w,1,cam.projectionMatrix.elements[5]*1);cam.aspect=w/h;baseFov=w<h?72:58;cam.fov=baseFov;cam.updateProjectionMatrix()}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setPixelRatio(PR);renderer.setSize(w,h,false);composer.setPixelRatio(PR);composer.setSize(w,h);if(Q.bl<1)bloom.setSize(Math.floor(w*PR*Q.bl),Math.floor(h*PR*Q.bl));RU.res.value.set(1/Math.floor(w*PR),1/Math.floor(h*PR));if(reflRT)reflRT.setSize(Math.floor(w*PR/2),Math.floor(h*PR/2));fin.uniforms.uPx.value.set(1/Math.floor(w*PR),1/Math.floor(h*PR));ao.uniforms.uP.value.set(h/w,1,cam.projectionMatrix.elements[5]*1);cam.aspect=w/h;baseFov=w<h?72:58;cam.fov=baseFov;cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 function applyLevel(n){
   QN=clamp(n|0,0,QMAX);Q=QL[QN];PR=Math.min(DPR,Q.pr);
@@ -2341,7 +2369,7 @@ function render(dt,time,rdt){
   updFx(dt);
   updGunFx(dt);
   for(const b of booms)if(b.t<1){b.t+=dt*2.6;b.m.scale.setScalar(b.r*(.3+b.t*.9));b.m.material.opacity=Math.max(0,.85*(1-b.t));if(b.t>=1)b.m.visible=false}
-  flashL.intensity*=Math.exp(-16*dt);grade.uniforms.uT.value=time%100;
+  flashL.intensity*=Math.exp(-16*dt);fin.uniforms.uT.value=time%100;
   if(Q.refl)renderRefl();else RU.k.value=0;
   if(shTick--<=0){renderer.shadowMap.needsUpdate=true;shTick=Q.se-1}
   if(POST)composer.render(dt);else renderer.render(scene,cam);
@@ -2479,4 +2507,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,get quality(){return QN},get Q(){return Q}}});
