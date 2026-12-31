@@ -170,13 +170,17 @@ const flashL=new THREE.PointLight(0xffb060,0,30,1.6);scene.add(flashL);
 const U={uNoise:{value:null},uWet:{value:1},uRnd:{value:null},uLM:{value:null},uLMr:{value:new THREE.Vector4(0,0,1,.62)},uTime:{value:0}};
 {const t=new THREE.DataTexture(RNDA,64,64,THREE.RedFormat,THREE.UnsignedByteType);t.minFilter=t.magFilter=THREE.NearestFilter;t.needsUpdate=true;U.uRnd.value=t}
 
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{md:{value:MOON},uEnv:{value:0}},
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{md:{value:MOON},uEnv:{value:0},tP:{value:null},tH:{value:null},uPh:{value:0},uSky:{value:new THREE.Vector3(.16,1.35,2.)}},
   vertexShader:'varying vec3 d;void main(){d=normalize(position);vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}',
-  fragmentShader:`uniform vec3 md;uniform float uEnv;varying vec3 d;float h3(vec3 p){return fract(sin(dot(p,vec3(12.98,78.23,37.72)))*43758.5);}float h1(float p){return fract(sin(p*127.1)*43758.5453);}
+  fragmentShader:`uniform vec3 md,uSky;uniform float uEnv,uPh;uniform sampler2D tP,tH;varying vec3 d;float h3(vec3 p){return fract(sin(dot(p,vec3(12.98,78.23,37.72)))*43758.5);}float h1(float p){return fract(sin(p*127.1)*43758.5453);}
     void main(){vec3 n=normalize(d);float h=n.y,hh=clamp(h,0.,1.);
       vec3 sd=vec3(-.821,0.,.571);float az=clamp(dot(normalize(vec3(n.x,1e-4,n.z)),sd)*.5+.5,0.001,1.),g=pow(az,2.6);          // 1 looking to where the sun went down
       vec3 c=mix(vec3(.085,.125,.2),vec3(.04,.075,.17),smoothstep(0.,.3,hh));c=mix(c,vec3(.016,.034,.1),smoothstep(.2,.9,hh));
       c+=vec3(1.,.4,.1)*pow(az,1.7)*exp(-hh*10.)*.75+vec3(.6,.22,.2)*g*exp(-hh*4.)*.16+vec3(.05,.12,.17)*pow(az,1.3)*exp(-hh*2.2)*.6;
+      if(uPh>0.){   // a photograph of a real sunset sky (Poly Haven, CC0), turned so that its sun is where ours went down; tH says how many stops brighter than the picture the sky was
+        vec2 q=vec2(fract((atan(n.x,n.z)-atan(sd.x,sd.z))/6.2832+.5),clamp(asin(hh)/1.5708,.004,.996));vec3 ph=texture2D(tP,q).rgb;ph=ph*ph*1.8*exp2(texture2D(tH,q).r*8.);
+        ph=min(ph*uSky.x,vec3(uSky.z+uEnv*9.));float pl=dot(ph,vec3(.2126,.7152,.0722));ph=mix(vec3(pl),ph,uSky.y)*mix(1.,.5,smoothstep(.15,.9,hh));   // later in the evening than the photograph: dimmer, deeper overhead
+        c=mix(c,ph,uPh);}
       float m=max(dot(n,md),0.);c+=vec3(1.,.97,.9)*smoothstep(.99955,.9998,m)*5.+vec3(.25,.33,.5)*pow(m,90.)*.2+vec3(.1,.13,.2)*pow(m,8.)*.12;
       vec3 sg=floor(n*260.);float s=h3(sg);c+=vec3(.9,.95,1.)*step(.9982,s)*hh*(.4+.6*h3(sg+7.))*(1.-g*.7)*(1.-uEnv);
       float a=atan(n.x,-n.z+1e-5),el=h/max(length(n.xz),1e-3),bx=a*38.,id=floor(bx),fx=fract(bx);                    // bearing (0 north, east positive) and height above the horizon
@@ -190,7 +194,12 @@ const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:
         c=sil;}
       gl_FragColor=vec4(c,1.);}`});
 const sky=new THREE.Mesh(new THREE.SphereGeometry(500,32,16),skyMat);sky.frustumCulled=false;sky.renderOrder=-1;scene.add(sky);
-{const pm=new THREE.PMREMGenerator(renderer),es=new THREE.Scene();es.add(new THREE.Mesh(new THREE.SphereGeometry(50,24,12),skyMat));skyMat.uniforms.uEnv.value=1;scene.environment=pm.fromScene(es,0,.1,100).texture;skyMat.uniforms.uEnv.value=0;scene.environmentIntensity=1}
+// what the sky lends to every surface: baked once from the same sky, and again when its photograph has arrived
+const pmrem=new THREE.PMREMGenerator(renderer),envScene=new THREE.Scene();envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50,24,12),skyMat));
+function bakeEnv(){const old=scene.environment;skyMat.uniforms.uEnv.value=1;scene.environment=pmrem.fromScene(envScene,0,.1,100).texture;skyMat.uniforms.uEnv.value=0;scene.environmentIntensity=1;if(old)old.dispose()}
+bakeEnv();
+const SKYP=new Promise(res=>{const L=new THREE.TextureLoader(),set=t=>{t.wrapS=THREE.RepeatWrapping;t.minFilter=t.magFilter=THREE.LinearFilter;t.generateMipmaps=false;return t};let n=0;const ok=()=>{if(++n===2){skyMat.uniforms.uPh.value=1;bakeEnv();res()}};
+  skyMat.uniforms.tP.value=set(L.load('models/sky-dusk.jpg',ok,undefined,res));skyMat.uniforms.tH.value=set(L.load('models/sky-dusk-hdr.png',ok,undefined,res))});   // if either is missing the painted sky stays
 
 const canHDR=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
 // Picture quality is a ladder of levels. A step changes only render-target sizes, which passes run and how much is drawn; nothing that
@@ -2513,7 +2522,7 @@ function boot(data){
     W=m;initWorld();buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildFx();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
     // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
-    applyLevel(QMAX);try{if(POST)renderer.setRenderTarget(composer.renderTarget1);const pc=renderer.compileAsync(scene,cam);renderer.setRenderTarget(null);await pc}catch(e){renderer.setRenderTarget(null);console.error(e)}
+    await SKYP;applyLevel(QMAX);try{if(POST)renderer.setRenderTarget(composer.renderTarget1);const pc=renderer.compileAsync(scene,cam);renderer.setRenderTarget(null);await pc}catch(e){renderer.setRenderTarget(null);console.error(e)}
     render(0,performance.now()*.001,0);applyLevel(qStart());$('vig').style.display=POST?'none':'block';READY=true;
     $('go').disabled=false;$('go').textContent=saved?'CONTINUE':'ENTER THE ZONE';
   }).catch(e=>{$('go').textContent='FAILED TO LOAD';console.error(e&&e.stack||e)});
@@ -2523,4 +2532,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
