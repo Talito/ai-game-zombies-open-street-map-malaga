@@ -28,6 +28,7 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 |---|---|---|
 | Asphalt (`models/tx_asph*.jpg`) | Poly Haven "asphalt_02" | CC0 |
 | Grass (`models/tx_grass*.jpg`) | Babylon.js asset library | CC BY 4.0 |
+| Sky (`models/sky-dusk.jpg`, `models/sky-dusk-hdr.png`) | Poly Haven "qwantani_sunset_puresky", converted with `tools/sky/build.mjs` | CC0 |
 | Paving, plaster, stone (`models/tx_ped*`, `tx_pav*`, `tx_plastern`, `tx_stone*`) | Baked from procedural Blender materials made for this game | Apache License 2.0, with the game |
 
 ## Code
@@ -35,6 +36,7 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 | What | Source | Terms |
 |---|---|---|
 | `lib/vendor.js` | three.js 0.170 and its example modules | MIT License |
+| Film curve, distance and haze treatment, sky encoding, and the format of notices and speech bubbles (in `game.js`, `index.html`, `tools/sky/`) | Adapted from [Volta](https://github.com/jcllobet/volta), © 2026 jcllobet, itself a fork of [Boris Bikes](https://github.com/terminum-labs/boris-bikes) by Altan Tutar | MIT License |
 
 ## Made for this game
 

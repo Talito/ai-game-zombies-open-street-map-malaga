@@ -59,6 +59,7 @@ Head shots do three times the damage.
 - About 2.4 × 1.4 km of central Málaga, streamed in 240 m tiles as you move.
 - Hand-modelled landmarks: the Cathedral, the Roman Theatre, the fountain in Plaza de la Constitución, La Farola lighthouse with a turning beam, Muelle Uno with shop pavilions and terraces, yachts in the marina, a cruise ship, and the planted Paseo del Parque.
 - Café terraces at their real locations with diners, parasols and furniture.
+- A photographed sunset sky, and written messages and speech bubbles (Spanish with English underneath) in a plain sans type.
 - Dusk lighting: a low warm sun, street lamps that light the ground through a baked light map, bloom, wet-ground reflections and contact shadows on desktop.
 - Street lamps can be shot out.
 
@@ -82,6 +83,7 @@ Head shots do three times the damage.
 ## How it is built
 
 - **Rendering** — [three.js](https://threejs.org) 0.170, bundled in `lib/vendor.js`. Crowds are GPU-skinned instanced meshes that share baked animation textures. Post-processing is a short chain: contact shadows, bloom and a colour grade.
+- **Finish** — one pass takes the lit picture to the screen: an eye that adapts to the street, shade opened and bright areas held back, a film curve, split toning, a soft lens edge and grain in the dark. Far things lose colour and turn toward the blue of the air. The sky is a photographed sunset. The method follows [Volta](https://github.com/jcllobet/volta).
 - **Performance** — quality is a ladder of levels in `game.js` (`QL`). A step changes only render-target sizes, which passes run and how much is drawn, never anything that makes a shader rebuild, so the game can move along it during play without stalling. Tiles are built a few milliseconds per frame as you walk. `MZ.bench(seconds)` in the browser console reports frame pacing, script time, draw calls and the current level.
 - **World data** — `world.json` holds the road graph, parks, water and names. `tiles/` holds building footprints, heights and terraces per tile. Both are produced by `tools/world/build_world.py`.
 - **Characters** — converted with Blender into compact binary files in `people/` (two levels of detail, a texture atlas, an alpha mask and a normal map each).

@@ -11,4 +11,4 @@
 - [ ] One change in this PR
 - [ ] No new network calls: the game only loads its own files, and nothing phones home
 - [ ] New models, textures, sounds or data have a row in `CREDITS.md` with their source and licence, and that licence allows redistributing them
-- [ ] No real brands, logos, copyrighted characters or likenesses of real people
+- [ ] No copyrighted characters or likenesses of real people, and no brands other than the real names and logos of Málaga shops and bars
