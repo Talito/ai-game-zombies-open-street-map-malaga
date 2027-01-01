@@ -36,7 +36,7 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 | What | Source | Terms |
 |---|---|---|
 | `lib/vendor.js` | three.js 0.170 and its example modules | MIT License |
-| Film curve, distance and haze treatment, sky encoding, and the format of notices and speech bubbles (in `game.js`, `index.html`, `tools/sky/`) | Adapted from [Volta](https://github.com/jcllobet/volta), © 2026 jcllobet, itself a fork of [Boris Bikes](https://github.com/terminum-labs/boris-bikes) by Altan Tutar | MIT License |
+| Film curve, distance and haze treatment, sky encoding, and the format of speech bubbles (in `game.js`, `index.html`, `tools/sky/`) | Adapted from [Volta](https://github.com/jcllobet/volta), © 2026 jcllobet, itself a fork of [Boris Bikes](https://github.com/terminum-labs/boris-bikes) by Altan Tutar | MIT License |
 
 ## Made for this game
 

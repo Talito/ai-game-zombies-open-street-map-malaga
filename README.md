@@ -59,7 +59,7 @@ Head shots do three times the damage.
 - About 2.4 × 1.4 km of central Málaga, streamed in 240 m tiles as you move.
 - Hand-modelled landmarks: the Cathedral, the Roman Theatre, the fountain in Plaza de la Constitución, La Farola lighthouse with a turning beam, Muelle Uno with shop pavilions and terraces, yachts in the marina, a cruise ship, and the planted Paseo del Parque.
 - Café terraces at their real locations with diners, parasols and furniture.
-- A photographed sunset sky, and written messages and speech bubbles (Spanish with English underneath) in a plain sans type.
+- A photographed sunset sky, and speech bubbles (Spanish with English underneath). Everything else written during play is one short line in the lower half of the screen.
 - Dusk lighting: a low warm sun, street lamps that light the ground through a baked light map, bloom, wet-ground reflections and contact shadows on desktop.
 - Street lamps can be shot out.
 
@@ -74,11 +74,11 @@ Head shots do three times the damage.
 
 **Play**
 
-- Waves of 100–200 infected, with a countdown and a direction marker.
+- Waves of 100–200 infected, announced by one line that says which street they come from and how far they are; the map marks them in orange.
 - A small pistol and a machete. Ammunition runs out and has to be found in shops, bins and people's shopping.
 - Police cars close streets during waves and officers fight.
 - More than 100 driveable car styles.
-- Counters for infected killed, people rescued and bystanders killed.
+- Infected killed, people rescued and bystanders killed are counted on the pause and end screens.
 
 ## How it is built
 
