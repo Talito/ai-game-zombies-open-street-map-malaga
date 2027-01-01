@@ -36,7 +36,7 @@ What we look for:
 - New models, textures, sounds or data need a row in [CREDITS.md](CREDITS.md) with their source and licence. The licence must allow redistributing the files, so no Mixamo or Ready Player Me characters.
 - Shops and bars in Málaga may carry their real names and logos, as they do in the street. No other brands, no copyrighted characters and no likenesses of real people. Cars stay generic, with no maker's badge.
 
-There is no automated test run. If you touch shooting or fighting, start a game, paste `tools/test/shots.js` into the browser console and call `shotTests()`: every line should say `ok`. Say in the PR what you tried.
+There is no automated test run. If you touch shooting or fighting, start a game, paste `tools/test/shots.js` into the browser console and call `shotTests()`: every line should say `ok`. For movement, do the same with `tools/test/moves.js` and `moveTests()`. Say in the PR what you tried.
 
 ## Licence
 

@@ -36,6 +36,8 @@ Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing
 |---|---|
 | WASD | Walk |
 | Shift | Run |
+| Space | Jump; moving at the side of a car, go over it |
+| C | Crouch: slower, quieter, and cars and furniture hide you |
 | Mouse | Look |
 | Left click | Fire |
 | Right click (hold) | Aim |
