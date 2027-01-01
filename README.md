@@ -42,8 +42,8 @@ Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing
 | Left click | Fire |
 | Right click (hold) | Aim |
 | Wheel | Swap weapon |
-| E | Use |
-| G | Shove, or throw a bottle |
+| E | Use, pick up, put down |
+| G | Shove, or throw what you hold or a bottle |
 | F | Machete |
 | R | Reload |
 | V | Swap shoulder |
@@ -80,6 +80,7 @@ Head shots do three times the damage.
 - Waves of 100–200 infected, announced by one line that says which street they come from and how far they are; the map marks them in orange.
 - A small pistol and a machete. Ammunition runs out and has to be found in shops, bins and people's shopping.
 - Police cars close streets during waves and officers fight.
+- Gas bottles, crates, boxes, terrace chairs and bins can be carried, stacked and thrown. A gas bottle explodes when shot or left by a burning car. The infected break through stacks that bar their way.
 - More than 100 driveable car styles.
 - Infected killed, people rescued and bystanders killed are counted on the pause and end screens.
 
