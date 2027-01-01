@@ -34,9 +34,9 @@ What we look for:
 - It works at desktop and phone size. Phones run a smaller crowd and fewer effects, so check that new models or effects don't slow them down.
 - No new network calls: the game only loads its own files. Nothing phones home.
 - New models, textures, sounds or data need a row in [CREDITS.md](CREDITS.md) with their source and licence. The licence must allow redistributing the files, so no Mixamo or Ready Player Me characters.
-- Shops and bars in Málaga may carry their real names and logos, as they do in the street. No other brands, no copyrighted characters and no likenesses of real people. Cars stay generic, with no maker's badge.
+- Shops, bars and museums in Málaga and its city buses (EMT) may carry their real names and logos, as they do in the street. No other brands, no copyrighted characters and no likenesses of real people. Cars stay generic, with no maker's badge.
 
-There is no automated test run. If you touch shooting or fighting, start a game, paste `tools/test/shots.js` into the browser console and call `shotTests()`: every line should say `ok`. For movement, do the same with `tools/test/moves.js` and `moveTests()`, for carrying and throwing with `tools/test/things.js` and `await thingTests()`, for hordes with `tools/test/hordes.js` and `await hordeTests()`, for sound with `tools/test/sounds.js` and `await soundTests()`, and for picture quality with `tools/test/levels.js` and `await levelTests()`. Say in the PR what you tried.
+There is no automated test run. If you touch shooting or fighting, start a game, paste `tools/test/shots.js` into the browser console and call `shotTests()`: every line should say `ok`. For movement, do the same with `tools/test/moves.js` and `moveTests()`, for carrying and throwing with `tools/test/things.js` and `await thingTests()`, for hordes with `tools/test/hordes.js` and `await hordeTests()`, for sound with `tools/test/sounds.js` and `await soundTests()`, for the port with `tools/test/port.js` and `await portTests()`, and for picture quality with `tools/test/levels.js` and `await levelTests()`. Say in the PR what you tried.
 
 ## Licence
 

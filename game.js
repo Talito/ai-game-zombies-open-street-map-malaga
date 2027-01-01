@@ -459,7 +459,7 @@ function obox(o,cx,cy,cz,tx,tz,nx,nz,ht,hn,hy,c){
   F(P(-1,1,1),P(1,1,1),P(1,1,-1),P(-1,1,-1),[0,1,0]);F(P(-1,-1,-1),P(1,-1,-1),P(1,-1,1),P(-1,-1,1),[0,-1,0]);
 }
 // thin emissive bar between two points
-function gbar(o,a,b,w,c){const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],L=Math.hypot(dx,dy,dz)||1,ux=dx/L,uy=dy/L,uz=dz/L;let px=-uz,pz=ux;const pl=Math.hypot(px,pz)||1;px/=pl;pz/=pl;
+function gbar(o,a,b,w,c){const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],L=Math.hypot(dx,dy,dz)||1,ux=dx/L,uy=dy/L,uz=dz/L;let px=-uz,pz=ux;if(Math.abs(uy)>.999){px=1;pz=0}const pl=Math.hypot(px,pz)||1;px/=pl;pz/=pl;
   const q=(e,s,u)=>[e[0]+px*s*w,e[1]+u*w,e[2]+pz*s*w],F=(A,B,C,D)=>{for(const v of[A,B,C,A,C,D]){o.pos.push(v[0],v[1],v[2]);o.nor.push(0,1,0);o.col.push(c[0],c[1],c[2])}};
   F(q(a,-1,0),q(b,-1,0),q(b,1,0),q(a,1,0));F(q(a,0,-1),q(b,0,-1),q(b,0,1),q(a,0,1))}
 
@@ -801,7 +801,7 @@ function buildStatic(){
   const spots=[];
   for(const p of W.p){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,a=0;const k=p.length/2;
     for(let i=0;i<k;i++){const X=p[i*2],Z=p[i*2+1],j=(i+1)%k;a+=X*p[j*2+1]-p[j*2]*Z;x0=Math.min(x0,X);x1=Math.max(x1,X);z0=Math.min(z0,Z);z1=Math.max(z1,Z)}
-    const want=Math.min(TOUCH?34:110,Math.ceil(Math.abs(a)/2/(TOUCH?120:55)));let got=0;
+    if(p.real)continue;const want=Math.min(TOUCH?34:110,Math.ceil(Math.abs(a)/2/(TOUCH?120:55)));let got=0;
     for(let t=0;t<want*6&&got<want;t++){const X=rnd(x0,x1),Z=rnd(z0,z1);let ins=false;
       for(let i=0,j=k-1;i<k;j=i++){const xi=p[i*2],zi=p[i*2+1],xj=p[j*2],zj=p[j*2+1];if((zi>Z)!==(zj>Z)&&X<(xj-xi)*(Z-zi)/(zj-zi)+xi)ins=!ins}
       if(ins&&spots.length<(TOUCH?700:2400)){spots.push([X,Z]);got++}}}
@@ -823,12 +823,8 @@ function buildStatic(){
           if(h<.36)palms.push([cx+jx,cz+jz,h2<.4?15+h2*10:0]);else if(h<.8)leafy.push([cx+jx,cz+jz,.8+h2*.6]);else leafy.push([cx+jx,cz+jz,.36+h2*.16]);
           if(!TOUCH&&h2<.45)leafy.push([cx-jx*1.6,cz-jz*1.6,.3+h*.18])}}}
     if(PG.p.length)mk(PG,grassM);
-    // Muelle Uno: palms along the water, timber canopies along the shop fronts
-    const D=[],wd=[.34,.23,.13];for(const m of muelleList()){if(!m.b)continue;const b=m.b,ax=b[3],az=b[4],bx=b[5],bz=b[6],L=Math.hypot(bx-ax,bz-az),ux=(bx-ax)/L,uz=(bz-az)/L,nx=-uz,nz=ux,sg=((b[7]-bx)*nx+(b[8]-bz)*nz)>0?-1:1,ox=nx*sg,oz=nz*sg,ry=Math.atan2(-uz,ux);
-      D.push([UBOX,TM((ax+bx)/2+ox*2.1,3.55,(az+bz)/2+oz*2.1,ry,L,.14,4.2),wd],[UBOX,TM((ax+bx)/2+ox*4.15,3.35,(az+bz)/2+oz*4.15,ry,L,.34,.12),[.78,.77,.74]]);
-      for(let q=0;q<=L;q+=L/Math.round(L/6))D.push([UBOX,TM(ax+ux*q+ox*4.1,1.75,az+uz*q+oz*4.1,ry,.14,3.5,.14),wd]);
-      for(let q=7;q<L;q+=13){palms.push([ax+ux*q+ox*19.5,az+uz*q+oz*19.5,9+hash(q+ax)*3])}}
-    if(D.length){const m=new THREE.Mesh(toGeo(mergeGeo(D)),lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8})));m.castShadow=true;scene.add(m)}}
+    if(PORT){for(const a of[palms,leafy])for(let i=a.length-1;i>=0;i--)if(inPort(a[i][0],a[i][1])||PORT.trees.some(t=>(t[0]-a[i][0])**2+(t[1]-a[i][1])**2<9))a.splice(i,1);   // where the real trees are known, no others
+      for(const [x,z,k] of PORT.trees){const h=hash(x*1.3+z*2.9);if(k===1)palms.push([x,z,6.5+h*7]);else leafy.push([x,z,k===2?1.7+h*.5:.75+h*.5])}}}
   const cg=new THREE.IcosahedronGeometry(1,2),cp=cg.attributes.position,cc=new Float32Array(cp.count*3);
   for(let i=0;i<cp.count;i++){const x=cp.getX(i),y=cp.getY(i),z=cp.getZ(i),n=.72+.5*hash(Math.round(x*5)*3.1+Math.round(y*5)*7.3+Math.round(z*5)*11.7);cp.setXYZ(i,x*n,y*n*.85,z*n);const sh=.35+.65*clamp(y*.5+.6,0,1)*n;cc[i*3]=.16*sh;cc[i*3+1]=.3*sh;cc[i*3+2]=.1*sh}
   cg.setAttribute('color',new THREE.BufferAttribute(cc,3));cg.computeVertexNormals();
@@ -853,6 +849,133 @@ function buildStatic(){
     const m=new THREE.Mesh(new THREE.BoxGeometry(w,2.4,dp),new THREE.MeshStandardMaterial({map:t,roughness:.8}));m.position.set(x0,1.2,z0);scene.add(m)}
 }
 
+/* ================= the port, Plaza de la Marina and the Parque, from real positions =================
+   port.json (made by tools/world/port.py from OpenStreetMap) says where every tree, bench, statue, planted bed, kiosk and shop stands. How things look comes
+   from photographs listed in docs/reference/port.md. Scenery is built once; what you can bump into, sit on or search is handed to the tiles as they load. */
+let PORT=null;
+const QA=[-265,204],QU=[.9463,-.3232],QN2=[-.3232,-.9463];   // Muelle Dos: a corner of the quay, the way along it, and the way inland
+const qd=(s,d)=>[QA[0]+QU[0]*s+QN2[0]*d,QA[1]+QU[1]*s+QN2[1]*d],qs=(x,z)=>[(x-QA[0])*QU[0]+(z-QA[1])*QU[1],(x-QA[0])*QN2[0]+(z-QA[1])*QN2[1]];
+const PERG={d:22,s0:8,s1:430,w:7};   // the pergola of the Palmeral de las Sorpresas
+const inPort=(x,z)=>(x>-480&&x<-290&&z>70&&z<300)||inPoly(PORT.palmeral,x,z)||(x>-20&&x<290&&z>120&&z<560);   // here only real trees grow
+const onWalk=(x,z)=>{const q=qs(x,z);return q[0]>-6&&q[0]<440&&q[1]>9&&q[1]<30};
+function portData(p){PORT=p;p.by=new Map();const put=(k,x,z,o)=>{const t=tkey(x,z);let b=p.by.get(t);if(!b)p.by.set(t,b=[]);b.push({k,x,z,...o})};
+  for(const [x,z,k] of p.trees)put('tree',x,z,{r:k===1?.28:k===2?.6:.35});
+  for(const [x,z,yaw,back,stone] of p.benches){const walk=onWalk(x,z)&&Math.abs(qs(x,z)[1]-17)<1.2;put('bench',x,z,{yaw:walk?Math.atan2(QN2[0],QN2[1]):yaw,back:back&&!walk,stone:stone||walk,walk})}
+  for(const s of p.statues)put('statue',s[0],s[1],{r:s[2]==='column'?1.6:s[2]==='manta'?1.1:s[2]==='abstract'?.7:.75,low:s[2]==='manta'?.55:0});
+  for(const [x,z] of p.kiosks)put('solid',x,z,{r:1.5});for(const [x,z] of p.taps)put('solid',x,z,{r:.25,top:1});for(const [x,z] of p.bins)put('bin',x,z,{});
+  for(const f of p.fountains)put('solid',f[0],f[1],{r:f[2]>6&&f[2]<10&&!(f[0]>200&&f[1]>200)?f[2]+.3:f[2]>10?.1:f[2]+.2,top:f[2]<1.6?.9:undefined});
+  for(const [n,x,z,food] of p.shops)put('shop',x,z,{n,food});
+  p.cols=[];for(let s=PERG.s0+12;s<PERG.s1-6;s+=27)for(const o of[-.75,.75]){const q=qd(s+o,PERG.d);p.cols.push(s+o);put('solid',q[0],q[1],{r:.32})}
+  // beds become lawn, in place of the single field the map had here
+  const cen=a=>{let x=0,z=0;for(let i=0;i<a.length;i+=2){x+=a[i];z+=a[i+1]}return[x*2/a.length,z*2/a.length]};
+  W.p=W.p.filter(a=>{const c=cen(a);return!(inPoly(p.palmeral,c[0],c[1])||(c[0]>-480&&c[0]<-290&&c[1]>70&&c[1]<300))});const was=W.p.slice();
+  for(const [,a] of p.gardens){const c=cen(a);if(was.some(w=>inPoly(w,c[0],c[1])))continue;a.real=true;W.p.push(a)}}
+// lettering: every sign in one picture
+function signs(){const N=64,c=document.createElement('canvas');c.width=1024;c.height=N*48;const x=c.getContext('2d'),P={p:[],u:[]},M=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide});let n=0;
+  return{add(t,px,py,pz,nx,nz,h,o={}){if(n>=N)return;const y=n++*48;x.font=(o.w||600)+' 34px "Helvetica Neue",Helvetica,Arial,sans-serif';x.textBaseline='middle';const w=Math.min(1000,Math.ceil(x.measureText(t).width)+12);if(o.bg){x.fillStyle=o.bg;x.fillRect(0,y,w,48)}x.fillStyle=o.c||'#fff';x.fillText(t,6,y+25,w-10);
+      const W2=w/48*h/2,tx=nz,tz=-nx,u1=w/1024,v1=1-y/c.height,v0=1-(y+48)/c.height,q=[[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]];for(const [a,b] of q){P.p.push(px+tx*W2*a,py+h/2*b,pz+tz*W2*a);P.u.push(a<0?0:u1,b<0?v0:v1)}},
+    done(){const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;M.map=t;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(P.u,2));scene.add(new THREE.Mesh(g,M))}}}
+// a bronze figure out of rounded limbs. pose: how the arms and legs go
+function figure(o,x,z,yaw,y,c,pose,s=1.25){const M=TM(x,y,z,yaw,s,s,s),add=(g,m,k=c)=>o.push([g,M.clone().multiply(m),k]),up=new THREE.Vector3(0,1,0),A=new THREE.Vector3(),B=new THREE.Vector3(),Q=new THREE.Quaternion(),S=new THREE.Vector3(),
+    limb=(a,b,r0,r1)=>{A.set(...a);B.set(...b).sub(A);const l=B.length();Q.setFromUnitVectors(up,B.normalize());A.addScaledVector(B,l/2);add(new THREE.CylinderGeometry(r1,r0,l,7),new THREE.Matrix4().compose(A,Q,S.set(1,1,1)));add(GEO.sph,TM(b[0],b[1],b[2],0,r1/.085,r1/.085,r1/.085))},sit=pose==='andersen';
+  const h=sit?.5:.92,f=sit?.42:0;limb([-.1,h,0],sit?[-.11,.47,.42]:[-.13,.48,.05],.085,.07);limb([.1,h,0],sit?[.11,.47,.42]:[.12,.48,-.02],.085,.07);limb(sit?[-.11,.47,.42]:[-.13,.48,.05],[-.14,.04,f+.02],.065,.05);limb(sit?[.11,.47,.42]:[.12,.48,-.02],[.14,.04,f-.04],.065,.05);
+  for(const k of[-1,1])add(UBOX,TM(k*.14,.03,f+.06,0,.1,.06,.26));limb([0,h-.04,0],[0,h+.3,.01],.15,.15);limb([0,h+.28,0],[0,h+.52,0],.16,.19);limb([0,h+.52,0],[0,h+.66,.01],.06,.06);add(GEO.sph,TM(0,h+.76,.02,0,1.25,1.5,1.35));
+  const sh=h+.5;if(pose==='cenachero'){for(const k of[-1,1]){limb([k*.2,sh,0],[k*.38,sh-.26,-.04],.055,.05);limb([k*.38,sh-.26,-.04],[k*.17,sh-.42,.08],.05,.04)}add(new THREE.CylinderGeometry(.24,.25,.03,12),TM(0,h+.84,.02));add(new THREE.CylinderGeometry(.1,.13,.12,10),TM(0,h+.9,.02));limb([-.75,.3,-.14],[.75,.38,-.14],.07,.06)}   // hat, hands on hips, and the trunk behind his legs
+  else if(sit){for(const k of[-1,1]){limb([k*.2,sh,0],[k*.27,sh-.27,.06],.055,.05);limb([k*.27,sh-.27,.06],[k*.13,.56,.34],.05,.04)}add(new THREE.CylinderGeometry(.1,.1,.24,12),TM(0,h+.98,.02));add(new THREE.CylinderGeometry(.16,.16,.02,12),TM(0,h+.87,.02))}
+  else{const r=hash(x*3.1+z);limb([-.2,sh,0],[-.27,sh-.3,.02],.055,.05);limb([-.27,sh-.3,.02],r<.5?[-.18,sh-.5,.2]:[-.25,sh-.58,.06],.05,.04);limb([.2,sh,0],r<.4?[.38,sh+.1,.1]:[.27,sh-.28,.06],.055,.05);limb(r<.4?[.38,sh+.1,.1]:[.27,sh-.28,.06],r<.4?[.42,sh+.38,.16]:[.12,sh-.3,.26],.05,.04)}}
+function buildPort(){if(!PORT)return;const G={pos:[],nor:[],col:[]},L={pos:[],nor:[],col:[]},T=[],wh=[.82,.81,.77],cr=[.66,.63,.56],stn=[.5,.47,.41],brz=[.2,.15,.09],stl=[.2,.21,.22],dk=[.03,.03,.035],gl=[.03,.045,.055],SG=signs(),K=TOUCH?.5:1;
+  const tri=(o,a,b,c,k)=>{const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;for(const p of[a,b,c]){o.pos.push(p[0],p[1],p[2]);o.nor.push(nx/l,ny/l,nz/l);o.col.push(k[0],k[1],k[2])}},quad=(o,a,b,c,d,k)=>{tri(o,a,b,c,k);tri(o,a,c,d,k)},
+    bx=(o,x,y,z,yaw,w,h,d,c)=>obox(o,x,y,z,Math.cos(yaw),-Math.sin(yaw),Math.sin(yaw),Math.cos(yaw),w/2,d/2,h/2,c),
+    cw=a=>{let s=0;for(let i=0,n=a.length;i<n;i+=2)s+=a[i]*a[(i+3)%n]-a[(i+2)%n]*a[i+1];return s>0},   // which side of an outline is outside
+    edges=(a,f)=>{const k=cw(a)?1:-1;for(let i=0,n=a.length;i<n;i+=2){const ax=a[i],az=a[i+1],b=a[(i+2)%n],e=a[(i+3)%n],l=Math.hypot(b-ax,e-az);if(l>.05)f(ax,az,b,e,l,(e-az)/l*k,-(b-ax)/l*k)}},
+    roof=(o,a,y,c)=>{const q=[];for(let i=0;i<a.length;i+=2)q.push(new THREE.Vector2(a[i],a[i+1]));for(const f of THREE.ShapeUtils.triangulateShape(q,[])){const [A,B,C]=f.map(i=>[q[i].x,y,q[i].y]);if((B[2]-A[2])*(C[0]-A[0])-(B[0]-A[0])*(C[2]-A[2])>0)tri(o,A,B,C,c);else tri(o,A,C,B,c)}};
+  const smooth=[[],[]];
+  // ---- paving: pale stone with darker bands on the walk, red with pale lines in the plaza
+  {const Pv={p:[],u:[],c:[]},fl=(a,y,c,s=3.2)=>{const q=[];for(let i=0;i<a.length;i+=2)q.push(new THREE.Vector2(a[i],a[i+1]));for(const f of THREE.ShapeUtils.triangulateShape(q,[])){const [A,B,C]=f.map(i=>q[i]),g=((B.y-A.y)*(C.x-A.x)-(B.x-A.x)*(C.y-A.y))<0?[A,C,B]:[A,B,C];for(const v of g){Pv.p.push(v.x,y,v.y);Pv.u.push(v.x/s,v.y/s);Pv.c.push(c[0],c[1],c[2])}}};
+    fl(PORT.palmeral,.034,[.78,.77,.74]);const strip=(s0,s1,d0,d1,y,c)=>fl([...qd(s0,d0),...qd(s1,d0),...qd(s1,d1),...qd(s0,d1)],y,c);strip(-4,436,11,29.5,.038,[1,.98,.92]);for(let s=0;s<430;s+=13.1)strip(s,s+2.2,11,29.5,.042,[.72,.66,.56]);strip(-4,436,20.6,21.4,.043,[.8,.74,.64]);
+    const pl=[-455,92,-395,84,-383,118,-378,160,-395,176,-440,186,-462,150];fl(pl,.036,[.86,.5,.4]);const [fx,fz]=PORT.fountains.find(f=>Math.hypot(f[0]+429,f[1]-122)<9)||[-429,122.6];for(let k=0;k<10;k++){const a=k/10*6.283,ca=Math.cos(a),sa=Math.sin(a),e=(r,w)=>[fx+ca*r-sa*w,fz+sa*r+ca*w],o=[...e(10,-.3),...e(24,-.3),...e(24,.3),...e(10,.3)];if(inPoly(pl,o[2],o[3]))fl(o,.041,[.9,.84,.74])}
+    fl(PORT.retail,5.02,[.7,.68,.64]);const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(Pv.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(Pv.u,2));g.setAttribute('color',new THREE.Float32BufferAttribute(Pv.c,3));g.computeVertexNormals();
+    const m=pedMat.clone();m.onBeforeCompile=pedMat.onBeforeCompile;m.customProgramCacheKey=pedMat.customProgramCacheKey;m.vertexColors=true;const me=new THREE.Mesh(g,m);me.receiveShadow=true;scene.add(me);RHIDE.push(me)}
+  // ---- the pergola: 265 white slats across a walk 420 m long, drooping to paired columns and lifting at the tips
+  {const n=TOUCH?150:265,N=TOUCH?6:10,prof=(s,t)=>{const c=Math.cos((s-PERG.s0-12)/27*6.283)*.5+.5,a=Math.abs(t),tip=10.3+.95*Math.sin(s/29+(t<0?0:1.9)),low=8.3-1.5*c*c;return[low+(tip-low)*Math.pow(a,1.25),tip-.25+(1-a)*(.5+.2*c)]};
+    for(let i=0;i<n;i++){const s=PERG.s0+(PERG.s1-PERG.s0)*i/(n-1),w=PERG.w*(1+.07*Math.sin(s/41)),P=(t,y,o)=>{const q=qd(s+o,PERG.d+t*w);return[q[0],y,q[1]]};
+      for(let j=0;j<N;j++){const t0=-1+2*j/N,t1=-1+2*(j+1)/N,[b0,u0]=prof(s,t0),[b1,u1]=prof(s,t1),h=.1;quad(G,P(t0,b0,h),P(t1,b1,h),P(t1,Math.max(u1,b1+.12),h),P(t0,Math.max(u0,b0+.12),h),wh);quad(G,P(t1,b1,-h),P(t0,b0,-h),P(t0,Math.max(u0,b0+.12),-h),P(t1,Math.max(u1,b1+.12),-h),wh);
+        quad(G,P(t0,b0,-h),P(t1,b1,-h),P(t1,b1,h),P(t0,b0,h),[.7,.66,.58]);quad(G,P(t0,Math.max(u0,b0+.12),h),P(t1,Math.max(u1,b1+.12),h),P(t1,Math.max(u1,b1+.12),-h),P(t0,Math.max(u0,b0+.12),-h),wh)}}
+    const yw=Math.atan2(-QU[1],QU[0]);for(let s=PERG.s0;s<PERG.s1;s+=30){const e=Math.min(30,PERG.s1-s),q=qd(s+e/2,PERG.d);bx(G,q[0],10.95,q[1],yw,e,1.3,.55,wh)}   // the beam along the top
+    for(const s of PORT.cols){const q=qd(s,PERG.d);T.push([new THREE.CylinderGeometry(.2,.26,8.4,10),TM(q[0],4.2,q[1]),wh])}}
+  // ---- along the railing: a stone bench and a tapered pillar with its lamp, every 6.5 m; railings in between
+  const pil=new THREE.CylinderGeometry(.3,.62,5.6,4);pil.rotateY(Math.PI/4);const wy=Math.atan2(-QU[1],QU[0]);
+  for(const [x,z] of PORT.benches){const [s,d]=qs(x,z);if(!(onWalk(x,z)&&Math.abs(d-17)<1.2))continue;bx(G,x,.24,z,wy,2.5,.48,.62,cr);const q=qd(s+2.1,d-1.1);T.push([pil,TM(q[0],2.8,q[1],wy,.62,1,1.25),wh]);const e=qd(s+2.1,d-.2);bx(G,e[0],5.3,e[1],wy,.5,.1,1.1,dk);bx(L,e[0],5.22,e[1],wy,.4,.05,.6,[7,5.6,3.6]);
+    for(const o of[.4,1.1]){const a=qd(s+3.1,d-1.3),b=qd(s+5.6,d-1.3);gbar(G,[a[0],o,a[1]],[b[0],o,b[1]],.05,wh)}for(let k=0;k<(TOUCH?3:9);k++){const a=qd(s+3.1+2.5*k/(TOUCH?2:8),d-1.3);bx(G,a[0],0.575,a[1],0,.025,1.05,.025,wh)}}
+  // ---- glass pavilions: white floors, glass between them, the upper ones standing over an open ground floor
+  for(const [name,lv,a] of PORT.pavilions){const H=lv>1?9.6:4.2,fl=lv>1?[3.3,6.4]:[];edges(a,(x0,z0,x1,z1,l,nx,nz)=>{const n=Math.max(1,Math.round(l/1.6)),ux=(x1-x0)/l,uz=(z1-z0)/l;for(let f=0;f<(lv>1?3:1);f++){const y0=f*3.2+.1,y1=lv>1?(f+1)*3.2:H-.3,ins=f?0:.35;for(let i=0;i<n;i++){const u=i/n,v=(i+1)/n,A=[x0+(x1-x0)*u-nx*ins,z0+(z1-z0)*u-nz*ins],B=[x0+(x1-x0)*v-nx*ins,z0+(z1-z0)*v-nz*ins],on=hash(A[0]*1.7+f*9.1+A[1])<(f?.34:.5),o=on?L:G;quad(o,[A[0],y0,A[1]],[B[0],y0,B[1]],[B[0],y1,B[1]],[A[0],y1,A[1]],on?[.6,.45,.27]:gl)}
+          for(let i=0;i<=n;i++){const u=i/n;bx(G,x0+(x1-x0)*u-nx*(ins-.05),(y0+y1)/2,z0+(z1-z0)*u-nz*(ins-.05),Math.atan2(-uz,ux),.07,y1-y0,.1,wh)}}
+      for(const y of[...fl,H])bx(G,(x0+x1)/2+nx*.25,y,(z0+z1)/2+nz*.25,Math.atan2(-uz,ux),l+.5,y===H?.45:.28,.9,wh)});roof(G,a,H+.2,[.55,.54,.52]);
+    let b=0,be=null;edges(a,(x0,z0,x1,z1,l,nx,nz)=>{const v=-nx*QN2[0]-nz*QN2[1]+(l>8?.3:0);if(v>b){b=v;be=[(x0+x1)/2+nx*.78,(z0+z1)/2+nz*.78,nx,nz]}});if(be)SG.add(name,be[0],H-.75,be[1],be[2],be[3],.62,{c:'#f6f3ea',bg:'#1a2228'})}
+  for(const a of PORT.decks){roof(G,a,4.3,[.42,.3,.2]);roof(G,a,4.02,[.3,.17,.09]);edges(a,(x0,z0,x1,z1,l,nx,nz)=>{const yw=Math.atan2(-(z1-z0),x1-x0);bx(G,(x0+x1)/2,4.16,(z0+z1)/2,yw,l,.34,.2,wh);gbar(G,[x0,5.3,z0],[x1,5.3,z1],.05,wh);if(!TOUCH)for(let i=0;i<l;i+=.35)bx(G,x0+(x1-x0)*i/l,4.8,z0+(z1-z0)*i/l,0,.016,1,.016,wh);for(let i=4;i<l-2;i+=12)bx(G,x0+(x1-x0)*i/l-nx*.4,2,z0+(z1-z0)*i/l-nz*.4,yw,.3,4,.3,wh)})}
+  // ---- Muelle Uno: one long white building, shop windows to the water, a walk on its roof
+  const sea=(x,z)=>W.sea.some(a=>inPoly(a,x,z));
+  edges(PORT.retail,(x0,z0,x1,z1,l,nx,nz)=>{const mx=(x0+x1)/2,mz=(z0+z1)/2,front=l>5&&mz>120&&[20,28,34,40,46].some(d=>sea(mx+nx*d,mz+nz*d)),yw=Math.atan2(-(z1-z0),x1-x0);if(!front)quad(G,[x0,0,z0],[x1,0,z1],[x1,5,z1],[x0,5,z0],wh);
+    else{const n=Math.max(1,Math.round(l/2.4));quad(G,[x0,3.6,z0],[x1,3.6,z1],[x1,5,z1],[x0,5,z0],wh);for(let i=0;i<n;i++){const A=[x0+(x1-x0)*i/n,z0+(z1-z0)*i/n],B=[x0+(x1-x0)*(i+1)/n,z0+(z1-z0)*(i+1)/n],on=hash(A[0]+A[1]*2.3)<.7;quad(on?L:G,[A[0],.1,A[1]],[B[0],.1,B[1]],[B[0],3.6,B[1]],[A[0],3.6,A[1]],on?[.62,.47,.29]:gl);bx(G,A[0]+nx*.06,1.85,A[1]+nz*.06,yw,.12,3.6,.14,stl)}bx(G,mx+nx*.9,3.72,mz+nz*.9,yw,l,.14,1.7,wh)}
+    gbar(G,[x0,6.05,z0],[x1,6.05,z1],.05,wh);bx(G,mx,5.1,mz,yw,l,.3,.3,wh);if(!TOUCH)for(let i=0;i<l;i+=1.6)bx(G,x0+(x1-x0)*i/l,5.575,z0+(z1-z0)*i/l,0,.03,0.95,.03,wh)});
+  for(const [name,x,z,food] of PORT.shops){let b=1e9,be=null;edges(PORT.retail,(x0,z0,x1,z1,l,nx,nz)=>{const t=clamp(((x-x0)*(x1-x0)+(z-z0)*(z1-z0))/(l*l),.1,.9),px=x0+(x1-x0)*t,pz=z0+(z1-z0)*t,d=Math.hypot(px-x,pz-z);if(l>3&&d<b&&[20,28,34,40,46].some(d=>sea(px+nx*d,pz+nz*d))){b=d;be=[px,pz,nx,nz]}});if(be&&b<16)SG.add(name,be[0]+be[2]*.1,4.3,be[1]+be[3]*.1,be[2],be[3],.72,{c:food?'#ffd9a0':'#f4f4f0',bg:'#14181c',w:700})}
+  // the museum's wall toward the port carries its name
+  SG.add('Centre',228.35,3.9,82.5,-.97,-.1,.9,{c:'#22262a',w:700});SG.add('Pompidou',228.35,2.95,82.5,-.97,-.1,.9,{c:'#22262a',w:700});SG.add('Málaga',228.35,2.0,82.5,-.97,-.1,.9,{c:'#22262a',w:700});
+  // ---- El Cubo: five panels by six on each face, clear, coloured and striped
+  {const a=PORT.cube,C={pos:[],nor:[],col:[]},col=[[.9,.62,.02],[.03,.24,.85],[.75,.03,.07],[.02,.5,.26],[.05,.55,.6]],H=12.2,R=6,Cn=5;edges(a,(x0,z0,x1,z1,l,nx,nz)=>{for(let r=0;r<R;r++)for(let c=0;c<Cn;c++){const A=i=>[x0+(x1-x0)*i,z0+(z1-z0)*i],p=A(c/Cn+.006),q=A((c+1)/Cn-.006),y0=.35+r*(H/R),y1=y0+H/R-.05,h=hash(x0*1.3+r*7.7+c*3.1+z1),o=.05+.16*((r+c)%2);if(h<.52){const k=col[Math.floor(h*9.6*7)%5];quad(C,[p[0]+nx*o,y0,p[1]+nz*o],[q[0]+nx*o,y0,q[1]+nz*o],[q[0]+nx*(o+.14),y1,q[1]+nz*(o+.14)],[p[0]+nx*(o+.14),y1,p[1]+nz*(o+.14)],k)}
+        else if(h<.66)for(let i=0;i<7;i++){const s=A((c+.07+i*.13)/Cn),e=A((c+.13+i*.13)/Cn);quad(C,[s[0]+nx*o,y0,s[1]+nz*o],[e[0]+nx*o,y0,e[1]+nz*o],[e[0]+nx*o,y1,e[1]+nz*o],[s[0]+nx*o,y1,s[1]+nz*o],[.85,.85,.82])}
+        else quad(C,[p[0],y0,p[1]],[q[0],y0,q[1]],[q[0],y1,q[1]],[p[0],y1,p[1]],[.1,.13,.14])}
+      const yw=Math.atan2(-(z1-z0),x1-x0);for(let r=0;r<=R;r++)bx(G,(x0+x1)/2-nx*.25,.35+r*H/R,(z0+z1)/2-nz*.25,yw,l,.1,.12,wh);for(let c=0;c<=3;c++)bx(G,x0+(x1-x0)*c/3-nx*.5,H/2+.3,z0+(z1-z0)*c/3-nz*.5,yw,.28,H,.28,wh);bx(G,(x0+x1)/2,.16,(z0+z1)/2,yw,l+.6,.32,1,stn)});
+    const m=new THREE.Mesh(toGeo(C),new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.62,side:THREE.DoubleSide,depthWrite:false}));m.renderOrder=2;scene.add(m);let cx=0,cz=0;for(let i=0;i<8;i+=2){cx+=a[i]/4;cz+=a[i+1]/4}for(let i=0;i<4;i++)bx(L,cx+(i%2?2:-2),12,cz+(i<2?2:-2),0,1.6,.06,1.6,[3.2,3,2.6])}
+  // ---- fountains
+  const wat=new THREE.MeshStandardMaterial({color:0x1c4a52,roughness:.16,normalMap:TX.waterN,normalScale:new THREE.Vector2(.5,.5),envMapIntensity:1.3}),W3={p:[],u:[]},disc=(x,y,z,r)=>{for(let k=0;k<20;k++){const a=k/20*6.2832,b=(k+1)/20*6.2832;for(const q of[[0,0],[Math.cos(b)*r,Math.sin(b)*r],[Math.cos(a)*r,Math.sin(a)*r]]){W3.p.push(x+q[0],y,z+q[1]);W3.u.push((x+q[0])/6,(z+q[1])/6)}}},lathe=(x,z,pts,c,n=28)=>T.push([new THREE.LatheGeometry(pts.map(q=>new THREE.Vector2(q[0],q[1])),n),TM(x,0,z),c]),
+    jet=(x,y,z,h,r=.16)=>T.push([new THREE.ConeGeometry(r,h,7),TM(x,y+h/2,z),[1.1,1.15,1.2]]),mar=[.86,.7,.58];
+  for(const [x,z,r] of PORT.fountains){if(Math.hypot(x+429,z-122)<9){   // the great bowl of the plaza, behind its railing
+      lathe(x,z,[[r-.2,0],[r-.2,.5],[r-.7,.52],[r-.7,.2],[0,.2]],stn,40);disc(x,.38,z,r-.7);for(let k=0;k<14;k++){const a=k/14*6.283;bx(L,x+Math.cos(a)*5.2,.41,z+Math.sin(a)*5.2,a,.35,.03,.35,[2.6,3.4,3.2])}lathe(x,z,[[2.1,.2],[2.5,.35],[3.9,1.25],[4.25,1.75],[4.3,2.05],[3.95,2.08],[3.8,1.8],[0,1.75]],mar,36);disc(x,1.96,z,3.85);lathe(x,z,[[2.9,1.8],[3.05,2.35],[2.95,2.5],[2.7,2.45],[2.65,2.25],[0,2.2]],[.7,.6,.4],30);disc(x,2.38,z,2.68);jet(x,2.3,z,2.1,.42);for(let k=0;k<12;k++){const a=k/12*6.283;jet(x+Math.cos(a)*(r-1.6),.36,z+Math.sin(a)*(r-1.6),.9,.07)}
+      for(let k=0;k<40;k++){const a=k/40*6.2832,b=(k+1)/40*6.2832,A=[x+Math.cos(a)*(r+.2),z+Math.sin(a)*(r+.2)],B=[x+Math.cos(b)*(r+.2),z+Math.sin(b)*(r+.2)];for(const y of[.55,1.05])gbar(G,[A[0],y,A[1]],[B[0],y,B[1]],.06,stl);bx(G,A[0],0.55,A[1],0,.06,1.1,.06,stl)}}
+    else if(r<3){lathe(x,z,[[r*.8,0],[r*.8,.1],[r*.72,.5],[r*.8,.58],[r*.66,.6],[r*.6,.35],[0,.35]],stn,8);disc(x,.48,z,r*.62);lathe(x,z,[[.16,.3],[.12,1],[.4,1.2],[.42,1.28],[0,1.22]],stn,12);jet(x,1.2,z,.6,.06)}
+    else if(r<10){lathe(x,z,[[r*.9,0],[r*.9,.55],[r*.82,.57],[r*.82,.2],[0,.2]],stn,30);disc(x,.42,z,r*.82);lathe(x,z,[[.5,.2],[.35,1.6],[1.5,2],[1.6,2.15],[.3,2.05],[.22,3],[.75,3.2],[.8,3.3],[0,3.2]],stn,18);jet(x,3.2,z,1,.12);for(let k=0;k<8;k++){const a=k/8*6.283;jet(x+Math.cos(a)*r*.6,.4,z+Math.sin(a)*r*.6,1.1,.08)}}
+    else for(let k=0;k<7;k++){const a=k/7*6.283;jet(x+Math.cos(a)*3,.1,z+Math.sin(a)*3,1.4,.1)}}
+  {const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(W3.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(W3.u,2));g.computeVertexNormals();scene.add(new THREE.Mesh(g,wat))}
+  // ---- statues and monuments
+  for(const [x,z,pose,name,met] of PORT.statues){const h=hash(x*1.9+z*.7),yaw=(()=>{let b=1e9,a=0;for(const s of roadSegs){const ex=s[2]-s[0],ez=s[3]-s[1],l=ex*ex+ez*ez||1,t=clamp(((x-s[0])*ex+(z-s[1])*ez)/l,0,1),dx=s[0]+ex*t-x,dz=s[1]+ez*t-z,d=dx*dx+dz*dz;if(d<b){b=d;a=Math.atan2(dx,dz)}}return a})(),c=met===1?brz:met===2?stl:[.56,.53,.47];let sy=1;
+    if(pose==='cenachero'){{const r=new THREE.IcosahedronGeometry(.95,2),p=r.attributes.position;for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getY(i),c2=p.getZ(i),n=.86+.3*hash(Math.round(a*4)*3.1+Math.round(b*4)*7.3+Math.round(c2*4)*11.7);p.setXYZ(i,a*n,Math.max(-.72,Math.min(.84,b*n*1.05)),c2*n)}r.computeVertexNormals();T.push([r,TM(x,.72,z,h*6,1.05,1,.9),[.66,.63,.57]])}figure(T,x,z,yaw,1.55,brz,'cenachero',1.35);sy=.7}
+    else if(pose==='andersen'){const fx=Math.sin(yaw),fz=Math.cos(yaw);bx(G,x,.24,z,yaw,1.9,.46,.55,stn);figure(T,x-fz*.3,z+fx*.3,yaw,.02,brz,'andersen',1.05);T.push([UBOX,TM(x+fz*.45,.62,z-fx*.45,yaw,.34,.3,.24),brz]);T.push([new THREE.TorusGeometry(.1,.03,6,10,4),TM(x+fz*.45,.88,z-fx*.45,yaw),brz]);continue}   // on his bench, the duckling looking out of his bag
+    else if(pose==='column'){lathe(x,z,[[1.7,0],[1.7,.3],[1.4,.3],[1.4,.6],[.95,.7],[.95,2.6],[1.1,2.75],[0,2.8]],[.6,.57,.5],8);figure(T,x,z,yaw,2.8,brz,'figure',1.5);sy=1.6}
+    else if(pose==='figure'){bx(G,x,.55,z,yaw,1.05,1.1,1.05,[.55,.52,.46]);bx(G,x,.08,z,yaw,1.5,.16,1.5,stn);figure(T,x,z,yaw,1.1,c,'figure')}
+    else if(pose==='bust'){bx(G,x,.75,z,yaw,.6,1.5,.55,[.55,.52,.46]);bx(G,x,.08,z,yaw,.95,.16,.9,stn);T.push([GEO.sph,TM(x,2.02,z,yaw,1.7,2.1,1.9),c],[GEO.sph,TM(x,1.66,z,yaw,3.2,1.7,1.9),c],[new THREE.CylinderGeometry(.07,.09,.2,8),TM(x,1.82,z),c]);sy=1}
+    else if(pose==='bell'){const q=[];for(let i=0;i<9;i++){const a=i/8*2.9;q.push([Math.sin(a)*.55-.55*(a>1.57?0:0),3+.5*Math.sin(a*.9)])}T.push([new THREE.CylinderGeometry(.07,.09,3.3,8),TM(x,1.65,z),[.12,.07,.05]],[new THREE.TorusGeometry(.5,.06,8,14,Math.PI),TM(x+.5,3.3,z),[.12,.07,.05]],[new THREE.LatheGeometry([[0,.62],[.16,.6],[.2,.4],[.26,.12],[.38,0],[.35,0]].map(v=>new THREE.Vector2(v[0],v[1])),14),TM(x+1,2.45,z),brz],[new THREE.CylinderGeometry(.02,.02,.3,5),TM(x+1,3.2,z),dk]);bx(G,x,.12,z,0,1.6,.24,1.6,stn);sy=.3}
+    else if(pose==='manta'){const g=new THREE.PlaneGeometry(3.4,2.2,12,8);g.rotateX(-Math.PI/2);const p=g.attributes.position;for(let i=0;i<p.count;i++){const u=p.getX(i)/1.7,v=p.getZ(i)/1.1;p.setXYZ(i,p.getX(i)*(1-.22*v*v),.18+.34*Math.exp(-3*(u*u+v*v))+.3*Math.pow(Math.abs(u*v),1.3),p.getZ(i)*(1-.3*u*u))}g.computeVertexNormals();T.push([g,TM(x,.04,z,h*6),wh]);continue}
+    else if(pose==='cube'){for(const m of[TM(x,1.2,z,.4,1.5,1.5,1.5),TM(x,1.2,z,.4,2.5,.7,.7),TM(x,1.2,z,.4,.7,2.5,.7),TM(x,1.2,z,.4,.7,.7,2.5)])T.push([UBOX,m,[.5,.49,.46]])}
+    else if(pose==='donkey'){const D=(a,b,c2,sx,s2,sz)=>T.push([GEO.sph,TM(x,0,z,yaw).multiply(TM(a,b,c2,0,sx,s2,sz)),brz]);D(0,.85,0,2.8,2.8,6);D(0,1.25,.62,1.5,2.2,1.9);D(0,1.38,.86,1.2,1.2,2.4);for(const a of[-.14,.14]){D(a*.6,1.66,.66,.5,2,.5);for(const b of[-.34,.36])T.push([new THREE.CylinderGeometry(.05,.05,.75,6),TM(x,0,z,yaw).multiply(TM(a,.38,b)),brz])}}
+    else if(pose==='stele'||pose==='obelisk'){T.push([new THREE.CylinderGeometry(pose==='stele'?.42:.22,.5,pose==='stele'?2:5,4),TM(x,pose==='stele'?1:2.5,z,yaw+.785,1,1,.5),c]);sy=.5}
+    else if(pose==='basin')lathe(x,z,[[.7,0],[.5,.7],[.8,.9],[.7,.92],[0,.8]],[.35,.34,.34],12);
+    else if(pose==='loop')T.push([new THREE.TorusGeometry(.9,.16,8,24),TM(x,1.1,z,yaw),[.22,.09,.04]]);
+    else{const k=Math.floor(h*4);if(k===0)T.push([new THREE.TorusKnotGeometry(.55,.14,50,7),TM(x,1.35,z,yaw),c]);else if(k===1)for(let i=0;i<3;i++)T.push([UBOX,TM(x+(i-1)*.3,.9+i*.28,z,yaw+i*.5,.22,1.6+i*.5,.5),c]);else if(k===2)T.push([new THREE.SphereGeometry(.6,14,9),TM(x,1.25,z,0,1,1.3,.7),c]);else T.push([new THREE.ConeGeometry(.5,2.2,5),TM(x,1.5,z,h*9),c]);bx(G,x,.2,z,yaw,1.2,.4,1.2,stn);continue}
+    if(name&&(pose==='figure'||pose==='column'||pose==='bust'))SG.add(name.replace(/^Monumento (al?|a la) /,''),x+Math.sin(yaw)*(pose==='column'?1.42:pose==='bust'?.3:.54),pose==='column'?1.6:sy*.95,z+Math.cos(yaw)*(pose==='column'?1.42:pose==='bust'?.3:.54),Math.sin(yaw),Math.cos(yaw),.13,{c:'#e6dcc0'})}
+  // ---- kiosks, taps, playgrounds, planted edges
+  for(const [x,z,name] of PORT.kiosks){const h=hash(x+z*3),yw=h*6.3,c=h<.5?[.05,.13,.09]:[.3,.3,.3];bx(G,x,1.25,z,yw,2.3,2.5,2.1,c);bx(G,x,2.62,z,yw,3,.2,2.8,[.1,.1,.1]);const s=Math.sin(yw),k=Math.cos(yw);bx(L,x+s*1.07,1.55,z+k*1.07,yw,1.7,.9,.04,[1.5,1.15,.7]);bx(G,x+s*1.25,1.05,z+k*1.25,yw,2,.07,.45,stl);if(name)SG.add(name,x+s*1.43,2.62,z+k*1.43,s,k,.22)}
+  for(const [x,z] of PORT.taps){T.push([new THREE.CylinderGeometry(.12,.16,.95,10),TM(x,.48,z),[.06,.1,.09]],[new THREE.CylinderGeometry(.2,.16,.1,10),TM(x,.98,z),stl])}
+  for(const [x,z] of PORT.play){const h=hash(x-z),yw=h*6,M=TM(x,0,z,yw),B=(a,b,c2,sx,s2,sz,k,rx=0)=>T.push([UBOX,M.clone().multiply(TM(a,b,c2,0,sx,s2,sz,rx)),k]),red=[.6,.05,.04],blu=[.03,.16,.5],yel=[.75,.5,.03];for(const a of[-.7,.7])for(const b of[-.7,.7])B(a,1.3,b,.1,2.6,.1,blu);B(0,1.35,0,1.5,.1,1.5,yel);B(0,2.7,0,1.8,.1,1.8,red);B(0,.75,1.75,.7,.06,2.5,yel,.52);for(let i=0;i<4;i++)B(-1.1+i*.0,.3+i*.3,-.95,1,.05,.1,stl);
+    for(const a of[3,5.6]){B(a,1.15,-.5,.08,2.4,.08,red,.35);B(a,1.15,.5,.08,2.4,.08,red,-.35)}B(4.3,2.25,0,2.7,.08,.08,red);for(const a of[3.8,4.8]){B(a,.5,0,.45,.05,.22,dk);B(a-.2,1.38,0,.02,1.75,.02,stl);B(a+.2,1.38,0,.02,1.75,.02,stl)}}
+  for(const [k,a] of PORT.lines)if(k==='hedge')for(let i=0;i+3<a.length;i+=2){const l=Math.hypot(a[i+2]-a[i],a[i+3]-a[i+1]);if(l>.3)bx(G,(a[i]+a[i+2])/2,.42,(a[i+1]+a[i+3])/2,Math.atan2(-(a[i+3]-a[i+1]),a[i+2]-a[i]),l+.3,.84,.7,[.035,.07,.022])}
+  // bollards and a stone edge along the quays
+  const edge=(ax,az,bx2,bz)=>{const l=Math.hypot(bx2-ax,bz-az),yw=Math.atan2(-(bz-az),bx2-ax);bx(G,(ax+bx2)/2,.1,(az+bz)/2,yw,l,.22,.55,stn);for(let i=7;i<l-3;i+=15){const x=ax+(bx2-ax)*i/l,z=az+(bz-az)*i/l;T.push([new THREE.CylinderGeometry(.16,.22,.55,10),TM(x,.4,z),[.03,.03,.032]],[GEO.sph,TM(x,.7,z,0,2.9,1.3,2.9),[.03,.03,.032]])}};
+  {const a=qd(0,.8),b=qd(434,.8);edge(a[0],a[1],b[0],b[1]);edge(202.8,149.5,-9,571)}
+  // benches away from the walk: slatted with a back, or plain stone
+  for(const [x,z,yaw,back,stone] of PORT.benches){if(onWalk(x,z)&&Math.abs(qs(x,z)[1]-17)<1.2)continue;if(stone&&!back){bx(G,x,.23,z,yaw,1.9,.46,.5,cr);continue}for(const [gq,mm,c] of benchParts)T.push([gq,TM(x,0,z,yaw).multiply(mm),c])}
+  for(const [x,z] of PORT.bins)for(const [gq,mm,c] of binParts)T.push([gq,TM(x,0,z).multiply(mm),c]);
+  // everything in pieces of 160 m, so that what is behind you is not drawn
+  const M=lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,side:THREE.DoubleSide,emissive:0x0c0b09})),ML=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}),cut=(o,mat,sh)=>{const b=new Map();for(let i=0;i<o.pos.length;i+=9){const k=Math.floor((o.pos[i]+o.pos[i+3]+o.pos[i+6])/480)+'_'+Math.floor((o.pos[i+2]+o.pos[i+5]+o.pos[i+8])/480);let q=b.get(k);if(!q)b.set(k,q=[]);q.push(i)}
+    for(const q of b.values()){const r={pos:new Float32Array(q.length*9),nor:new Float32Array(q.length*9),col:new Float32Array(q.length*9)};q.forEach((i,j)=>{for(let k=0;k<9;k++){r.pos[j*9+k]=o.pos[i+k];r.nor[j*9+k]=o.nor[i+k];r.col[j*9+k]=o.col[i+k]}});const m=new THREE.Mesh(toGeo(r),mat);m.castShadow=m.receiveShadow=!!sh;scene.add(m)}};
+  const t=mergeGeo(T);cut(G,M,1);cut(t,M,1);cut(L,ML,0);SG.done()}
+// what a tile gets from the list: things to bump into, sit on and search
+function portTile(t,statics,LT,freeAt){const L=PORT&&PORT.by.get(t.k);if(!L)return;let n=0;
+  for(const f of PORT.fountains)if(f[2]>2&&tkey(f[0],f[1])===t.k)LT(f[0],f[1],f[2]>6?17:9,[190,225,255],{a:.85});
+  for(const o of L){if(o.k==='bench'){const dx=Math.cos(o.yaw),dz=-Math.sin(o.yaw);statics(o.x,o.z,.6,.48);for(const s of[-.45,.45])t.seats.push({x:o.x+dx*s,z:o.z+dz*s,yaw:o.yaw,by:null});if(o.walk){const q=qs(o.x,o.z),p=qd(q[0]+2.1,q[1]-1.1);statics(p[0],p[1],.4);if(n++%2===0){const l=qd(q[0]+2.1,q[1]+1.5);LT(l[0],l[1],11,[255,214,160],{a:.8})}}}
+    else if(o.k==='bin'){statics(o.x,o.z,.3,.9);t.ix.push({k:'bin',x:o.x,z:o.z,done:false})}
+    else if(o.k==='shop'){t.ix.push({k:'shop',x:o.x,z:o.z,nx:0,nz:0,shut:false,done:false,h:hash(o.x*3.3+o.z),word:o.food?'BAR':null,big:true});LT(o.x,o.z,9,[255,215,160],{a:.6})}
+    else{statics(o.x,o.z,o.r,o.top||o.low||undefined);if(o.k==='statue')LT(o.x+1,o.z+1,6,[255,225,185],{a:.55})}}}
 /* ================= tiles (streamed) ================= */
 const tiles=new Map();const props=[];let activeNodes=[];let tilesDirty=true;
 function addProp(p){props.push(p);const c0=Math.floor((p.x-p.r+OX)/CS),c1=Math.floor((p.x+p.r+OX)/CS),r0=Math.floor((p.z-p.r+OZ)/CS),r1=Math.floor((p.z+p.r+OZ)/CS);
@@ -873,11 +996,8 @@ function parkLamps(){if(PKL)return PKL;PKL=[];const PK=W.names.indexOf('Paseo de
     for(let dd=7,kk=0;dd<L;dd+=15,kk++)for(const sd of[-1,1]){const px=-uz*sd,pz=ux*sd;for(const o of pz>0?(kk%2?[12,48]:[30,66]):[13]){const x=s[0]+ux*dd+px*o,z=s[1]+uz*dd+pz*o;let ok=!inBuilding(x,z)&&z<150;if(ok)for(const r of roadSegs){if(!(r[5]>0)||r===s)continue;const ex=r[2]-r[0],ez=r[3]-r[1],l2=ex*ex+ez*ez||1,t=clamp(((x-r[0])*ex+(z-r[1])*ez)/l2,0,1),dx=x-r[0]-ex*t,dz=z-r[1]-ez*t;if(dx*dx+dz*dz<(r[5]/2+1)**2){ok=false;break}}if(ok)PKL.push([x,z,tkey(x,z)])}}}
   return PKL}
 let MU=null;
-function muelleList(){if(MU)return MU;MU=[];const E0=[202,149],E1=[-11,572],len=Math.hypot(E1[0]-E0[0],E1[1]-E0[1]),ux=(E1[0]-E0[0])/len,uz=(E1[1]-E0[1])/len,ex=uz,ez=-ux,Pt=(s,d)=>[E0[0]+ux*s+ex*d,E0[1]+uz*s+ez*d];
-  const NM=['La Bocana','Marea Alta','El Pantalán','Levante 9','Sal Gorda','La Dársena','Bar Espigón','Café del Faro','Heladería Brisa','Nudo Marinero','El Noray','Vino y Sal','La Lonja Chica','Proa','Tinto de Mar','Salitre','El Amarre','Bar Barlovento'];let s=22,k=0,n=0;
-  while(s<350){const L=28+hash(k*3.7)*10,h=k%3===1?9.5:6.5,a=Pt(s,34),b=Pt(s+L,34),c=Pt(s+L,56),dd=Pt(s,56),m=Pt(s+L/2,45);MU.push({k:tkey(m[0],m[1]),b:[9100+k,h,0,a[0],a[1],b[0],b[1],c[0],c[1],dd[0],dd[1]]});
-    for(const [f,d,m2] of[[.25,27,40],[.75,27,40],[.5,18.5,30]]){const q=Pt(s+L*f,d),w=Pt(s+L*f,34);MU.push({k:tkey(q[0],q[1]),t:[NM[n++%NM.length],q[0],q[1],w[0],w[1],-ex,-ez,m2]})}
-    s+=L+8;k++}
+function muelleList(){if(MU)return MU;MU=[];const E0=[202,149],E1=[-11,572],len=Math.hypot(E1[0]-E0[0],E1[1]-E0[1]),ux=(E1[0]-E0[0])/len,uz=(E1[1]-E0[1])/len,ex=uz,ez=-ux;let last=-99;   // café tables between the real restaurants of Muelle Uno and the water
+  for(const [name,x,z,food,s] of PORT?PORT.shops:[]){if(!food||s-last<9)continue;last=s;const d=(x-E0[0])*ex+(z-E0[1])*ez,q=[x-ex*(d-21),z-ez*(d-21)];MU.push({k:tkey(q[0],q[1]),t:[name,q[0],q[1],x,z,-ex,-ez,25]})}
   return MU}
 // Building a tile is 100-300 ms of work. While you play it is done a few milliseconds per frame, one tile at a time, so walking into a new
 // part of town does not stall the game; while a loading screen is up it runs straight through.
@@ -889,6 +1009,7 @@ function loadTile(t){
   return p.then(data=>tileQ=tileQ.then(async()=>{if(t.state!=='loading')return;
     for(const m of muelleList())if(m.k===t.k){if(m.b)data.b.push(m.b);else data.t.push(m.t)}
     if(!t.collided){registerBuildings(data.b);t.collided=true;drawMiniTile(data)}
+    if(PORT)data.b=data.b.filter(b=>!PORT.hide.some(h=>{if(h[0]!==b[0])return false;let x=0,z=0;for(let i=3;i<b.length;i+=2){x+=b[i];z+=b[i+1]}const n=(b.length-3)/2;return Math.hypot(x/n-h[1],z/n-h[2])<15}));   // these are modelled in buildPort; their walls still count
     await runBuild(buildTile(t,data),t);t.state='ready';tilesDirty=true;LM.dirty=true;populateTile(t,data);t.first=false;
   }).catch(e=>{t.state='idle';console.error('tile',t.k,e&&e.stack||e)}));
 }
@@ -1045,7 +1166,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   for(const s of segs){const L=Math.hypot(s[2]-s[0],s[3]-s[1]);if(L<5)continue;const ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L,w=s[5],ped=w<=0,lar=s[4]===LARIOS,hs=hash(s[0]*.37+s[1]*.91),sp=ped?(lar?16:18):w>=9?27:23;let k=Math.floor(hs*4);
     for(let dd=sp*(.25+hs*.5);dd<L-1;dd+=sp,k++){const side=(!ped&&w<7)?(hs<.5?1:-1):(k%2?1:-1),cx=s[0]+ux*dd,cz=s[1]+uz*dd,px=-uz*side,pz=ux*side,wl=rayWalls(cx,cz,px,pz,15);let off,wm=0;
       if(ped){if(lar)off=Math.min(wl-1.2,4.3);else if(wl>4.2)off=Math.min(wl-1,2.8);else{off=wl-.3;wm=1}}else off=Math.min(w/2+.75,wl-.45);
-      if(off<.5)continue;const x=cx+px*off,z=cz+pz*off;if(Math.abs(x)>HX-3||Math.abs(z)>HZ-3||inBuilding(x,z)||(!wm&&!freeAt(x,z,.35)))continue;
+      if(off<.5)continue;const x=cx+px*off,z=cz+pz*off;if(PORT&&onWalk(x,z))continue;if(Math.abs(x)>HX-3||Math.abs(z)>HZ-3||inBuilding(x,z)||(!wm&&!freeAt(x,z,.35)))continue;
       pts.push([x,z,wm]);if(wm){FP.push([UBOX,TM(x+px*.16,4.02,z+pz*.16,Math.atan2(px,pz),.05,.05,.42),[.05,.05,.05]]);continue}
       statics(x,z,.14);
       if(k%3===0){const bx2=x+ux*.8,bz2=z+uz*.8;if(freeAt(bx2,bz2,.4))bin(bx2,bz2)}
@@ -1090,8 +1211,9 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   if(nodes.length){const n=Math.min(TOUCH?110:340,nodes.length*4),pm=new THREE.InstancedMesh(GEO.paper,flatMatI,n);
     for(let i=0;i<n;i++){const nd=nodes[(i*13)%nodes.length];d.position.set(NX[nd]+(hash(i*1.1+nd)-.5)*9,.12+i*.0004,NZ[nd]+(hash(i*2.3+nd)-.5)*9);d.rotation.set(0,hash(i)*6,0);const s=.18+hash(i*5)*.3;d.scale.set(s,1,s*1.4);d.updateMatrix();pm.setMatrixAt(i,d.matrix);const v=.25+hash(i*9)*.5,fl=hash(i*4.7);if(fl<.1)pm.setColorAt(i,col.setRGB(.5,.08,.06));else if(fl<.17)pm.setColorAt(i,col.setRGB(.55,.42,.08));else if(fl<.22)pm.setColorAt(i,col.setRGB(.1,.2,.4));else pm.setColorAt(i,col.setRGB(v,v*.97,v*.9))}
     g.add(pm)}
+  portTile(t,statics,LT,freeAt);
   // boxes: deliveries left beside shop doors, and stacks on the quays and round the market
-  for(const s of t.ix)if(s.k==='shop'){const q=hash(s.x*7.1+s.z*2.3);if(q>.3)continue;const sg=q<.15?1:-1,x=s.x-s.nx*.33-s.nz*1.25*sg,z=s.z-s.nz*.33+s.nx*1.25*sg;if(freeAt(x,z,.3))stack(x,z,Math.atan2(s.nx,s.nz),hash(s.x+s.z*3),1+Math.floor(q*9.9))}
+  for(const s of t.ix)if(s.k==='shop'&&!s.big){const q=hash(s.x*7.1+s.z*2.3);if(q>.3)continue;const sg=q<.15?1:-1,x=s.x-s.nx*.33-s.nz*1.25*sg,z=s.z-s.nz*.33+s.nx*1.25*sg;if(freeAt(x,z,.3))stack(x,z,Math.atan2(s.nx,s.nz),hash(s.x+s.z*3),1+Math.floor(q*9.9))}
   for(const n of nodes){const nm=nodeName[n]>=0?W.names[nodeName[n]]:'';if(!/Atarazanas|Muelle|Puerto/.test(nm)||hash(n*2.7)>.3)continue;const e={x:NX[n]+(hash(n*3.3)-.5)*5,z:NZ[n]+(hash(n*4.1)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.45);if(freeAt(e.x,e.z,.4))stack(e.x,e.z,hash(n)*6,hash(n*1.3),2+(hash(n*5.9)>.5?1:0))}
   yield;if(FP.length){const m=new THREE.Mesh(toGeo(mergeGeo(FP)),furnMat);m.castShadow=m.receiveShadow=true;m.userData.own=true;g.add(m);
     const at=new Uint32Array(FP.length+1);for(let i=0;i<FP.length;i++){const q=FP[i][0];at[i+1]=at[i]+(q.index?q.index.count:q.attributes.position.count)}for(const q of t.mv){q.v0=at[q.a];q.vn=at[q.b]-q.v0;q.mesh=m}}
@@ -1911,7 +2033,7 @@ function scanUse(){
   for(const t of tiles.values()){if(t.state!=='ready'||tileDist(t)>4)continue;
     for(const o of t.ix){if(o.done)continue;
       if(o.k==='bin')tryT(o,'bin',o.x,o.z,1.5,'Search the bin',1.6);
-      else if(o.k==='shop')tryT(o,'shop',o.x,o.z,1.45,o.shut?'Force the shutter':'Search '+(o.word?'the '+o.word[0]+o.word.slice(1).toLowerCase():'the shop'),o.shut?3.6:1.5,-.35);
+      else if(o.k==='shop')tryT(o,'shop',o.x,o.z,o.big?4.5:1.45,o.shut?'Force the shutter':'Search '+(o.word?'the '+o.word[0]+o.word.slice(1).toLowerCase():'the shop'),o.shut?3.6:1.5,-.35);
       else tryT(o,'stall',o.x,o.z,1.8,'Take roast chestnuts',.8)}
     for(const s of t.seats)if(!s.by){if(s.mv&&zN())tryT(s.mv,'lift',s.x,s.z,1.4,'Pick up the chair',0,-.1);else tryT(s,'sit',s.x,s.z,1.4,'Sit down',0,-.1)}
     for(const m of t.mv)if(m.fall&&!m.gone)tryT(m,'lift',m.x,m.z,1.4,'Pick up the chair',0,.3);
@@ -2724,8 +2846,8 @@ const J=u=>fetch(u).then(r=>r.json());
 function boot(data){
   saved=data&&data.g||null;
   try{const b=JSON.parse(localStorage.getItem('malagaz2')||'{}');if(b.d)$('stats').textContent=`Best: night ${b.d} · ${b.k} kills · ${b.r||0} rescued`}catch(e){}
-  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr])=>{TREE=tj;PROPS=pr;
-    W=m;initWorld();buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
+  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po])=>{TREE=tj;PROPS=pr;
+    W=m;initWorld();if(po)portData(po);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildPort();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
     // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
     await SKYP;applyLevel(QMAX);try{if(POST)renderer.setRenderTarget(composer.renderTarget1);const pc=renderer.compileAsync(scene,cam);renderer.setRenderTarget(null);await pc}catch(e){renderer.setRenderTarget(null);console.error(e)}
@@ -2738,4 +2860,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});

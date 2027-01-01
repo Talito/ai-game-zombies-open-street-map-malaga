@@ -15,7 +15,7 @@ window.hordeTests=async()=>{
   info.push('info  streets in > groups, per place: '+sizes.join(', '));
   // 2. they close in from more than one side; flanks wait for the front
   let fork=n0,fg=0;for(const n of spots){await at(n);const g=MZ.gates().length;if(g>fg){fg=g;fork=n}}
-  for(const [n,name] of[[n0,'where the test began'],[fork,'where '+fg+' streets meet']]){await at(n);MZ.startWave();let held=false,sides=0,tF=-1;const t=await run(120,t=>{const L=HD.g.filter(G=>G.c);if(L.some(G=>G.state==='hold'))held=true;if(tF<0&&Math.min(...L.map(G=>G.lead))<12)tF=t;const g=new Set();for(const z of zombies)if(z.grp&&!z.dead&&Math.hypot(z.x-P.x,z.z-P.z)<18)g.add(z.grp);sides=Math.max(sides,g.size);return sides>1});
+  for(const [n,name] of[[n0,'where the test began'],[fork,'where '+fg+' streets meet']]){await at(n);MZ.startWave();let held=false,sides=0,tF=-1;const t=await run(120,t=>{const L=HD.g.filter(G=>G.c);if(L.some(G=>G.state==='hold'))held=true;if(tF<0&&Math.min(...L.map(G=>G.lead))<12)tF=t;const g=new Set();for(const z of zombies)if(z.grp&&!z.dead&&Math.hypot(z.x-P.x,z.z-P.z)<18)g.add(z.grp);sides=Math.max(sides,g.size);return sides>1&&tF>=0});
     ok(name+': the horde reaches you',tF>0,{tF});ok(name+': at least two groups are on you at once',sides>1,{sides,held,groups:HD.g.map(G=>[G.role,G.state,G.c,Math.round(G.lead)])});info.push('info  '+name+': first group after '+tF.toFixed(0)+' s, a second by '+t.toFixed(0)+' s; one waited round the corner: '+held)}
   // 3. losing them
   await at(n0);MZ.startWave();await run(12);{let b=-1;for(let i=0;i<NX.length;i+=7){const d=Math.hypot(NX[i]-P.x,NZ[i]-P.z);if(d>70&&d<110&&near(i)>55&&MZ.nearestNode(NX[i],NZ[i],false)>=0){b=i;break}}

@@ -7,6 +7,7 @@ The game's own code (`index.html`, `game.js`, the scripts in `tools/`) and the a
 | What | Source | Terms |
 |---|---|---|
 | Streets, building footprints, parks, water (`world.json`, `tiles/`) | © OpenStreetMap contributors | Open Database License (ODbL) 1.0. Derived data must stay under ODbL and credit OpenStreetMap. |
+| Trees, benches, statues, planted beds, kiosks, shops and quay buildings of the port, Plaza de la Marina and the Parque (`port.json`) | © OpenStreetMap contributors, extracted with `tools/world/port.py` | ODbL 1.0 |
 | Café terrace locations (`tiles/`) | Ayuntamiento de Málaga open data, adapted by the Sol y Sombra project | CC BY-SA 4.0 |
 | Building height estimates | Catastro-based profiles from the Sol y Sombra project, where available | CC BY-SA 4.0 |
 
@@ -30,6 +31,8 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 | Grass (`models/tx_grass*.jpg`) | Babylon.js asset library | CC BY 4.0 |
 | Sky (`models/sky-dusk.jpg`, `models/sky-dusk-hdr.png`) | Poly Haven "qwantani_sunset_puresky", converted with `tools/sky/build.mjs` | CC0 |
 | Paving, plaster, stone (`models/tx_ped*`, `tx_pav*`, `tx_plastern`, `tx_stone*`) | Baked from procedural Blender materials made for this game | Apache License 2.0, with the game |
+
+The names of shops, restaurants and the Centre Pompidou Málaga appear as they do in the street. They belong to their owners, who have no connection with this game.
 
 ## Sounds
 
