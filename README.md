@@ -77,7 +77,7 @@ Head shots do three times the damage.
 
 **Play**
 
-- Waves of 100–200 infected, announced by sirens; the map marks them in orange.
+- Waves of 100–200 infected, announced by sirens; the map marks them in orange. They come in two to four groups down different streets: one straight at you, others round the side or ahead of you. They only know where you were last seen or heard, and search from there.
 - A small pistol and a machete. Ammunition runs out and has to be found in shops, bins and people's shopping.
 - Police cars close streets during waves and officers fight.
 - Gas bottles, crates, boxes, terrace chairs and bins can be carried, stacked and thrown. A gas bottle explodes when shot or left by a burning car. The infected break through stacks that bar their way.

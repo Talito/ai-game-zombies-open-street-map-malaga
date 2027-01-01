@@ -1747,7 +1747,7 @@ function notice(q,d){
   if(st==='panic'&&q.thD<12&&!q.kid&&!(q.cor>0)&&!q.vl&&(q.tired>0||q.stk>0||(q.thD<4&&Math.random()<.5))){q.cor=rnd(4,7);q.stk=0}   // caught with nowhere to go: turn and fight
   q.lx=q.x;q.lz=q.z;
 }
-function alertNear(x,z,R,t,quiet){const R2=R*R;for(const zb of zombies){if(zb.dead)continue;const d2=(zb.x-x)**2+(zb.z-z)**2;if(d2<R2&&zb.alert<t)zb.alert=t*(1-.5*d2/R2)}
+function alertNear(x,z,R,t,quiet){if(t>=12)hear(x,z,R);const R2=R*R;for(const zb of zombies){if(zb.dead)continue;const d2=(zb.x-x)**2+(zb.z-z)**2;if(d2<R2&&zb.alert<t)zb.alert=t*(1-.5*d2/R2)}
   if(!quiet)evt(x,z,R*.6,t>=40?2.2:t>=30?1:.3,'bang')}
 function hurtZ(z,d,nx,nz,kb,head,at){   // at: the point a bullet went in, if it was a bullet
   if(z.dead)return;z.hp-=d;z.kx+=nx*kb/z.s;z.kz+=nz*kb/z.s;z.alert=Math.max(z.alert,30);z.hit=.3;if(at)gore(at.x,at.y,at.z,nx,nz,head?14:8);else burst(z.x,(head?1.65:1.3)*z.s,z.z,head?12:6,0,2,2.4,.6);
@@ -1907,7 +1907,7 @@ function drive(dt,ix,iy){const c=P.car,T=CARS[c.type];if(c.dead||!c.mesh)return;
 function carHit(){const c=P.car;c.glass=(c.glass===undefined?12:c.glass)-1;sfx.chop();shake=Math.max(shake,.12);if(c.glass===5)toast('The windows are breaking',1600);if(c.glass<=0){toast('They broke the windows',1800);exitCar()}}
 let hornT=0;
 function honk(){if(hornT>0)return;hornT=.9;sfx.horn();alertNear(P.x,P.z,95,30);if(P.hid){P.hid=false}}
-function lure(x,z,R,T){for(const zb of zombies){if(zb.dead||zb.wave)continue;const e=(zb.x-x)**2+(zb.z-z)**2;if(e<R*R&&!(zb.see&&(zb.x-P.x)**2+(zb.z-P.z)**2<49)){zb.bt=T;zb.bx=x+rnd(-1.5,1.5);zb.bz=z+rnd(-1.5,1.5);zb.alert=0;zb.prey=null;zb.node=-1}}}
+function lure(x,z,R,T){hear(x,z,R);for(const zb of zombies){if(zb.dead||zb.wave)continue;const e=(zb.x-x)**2+(zb.z-z)**2;if(e<R*R&&!(zb.see&&(zb.x-P.x)**2+(zb.z-P.z)**2<49)){zb.bt=T;zb.bx=x+rnd(-1.5,1.5);zb.bz=z+rnd(-1.5,1.5);zb.alert=0;zb.prey=null;zb.node=-1}}}
 function throwBottle(){if(P.bottles<=0||P.car||P.cl>0||P.vl||state!=='play')return;const L=mkLoose('glass',P.x,1,P.z,P.yaw);if(!L)return;P.bottles--;toss(L,2.4)}
 const feet=()=>state==='play'&&!(P.car||P.sit||P.cl>0||P.vl);
 // Space: jump. Moving at the side of a car, you go over the bonnet instead
@@ -2080,7 +2080,7 @@ function drawMini(){
   for(const q of people)if(q.state!=='dead')dot(q.x,q.z,q.state==='follow'?'#5fd0ff':'#d8d2c0',(q.state==='follow'?2.6:1.3)*ds);
   for(const z of zombies)if(!z.dead)dot(z.x,z.z,z.wave===wave&&waveOn?'#ffa018':z.alert>0?'#ff4a35':'#9a3a30',(z.type===3?3:z.wave===wave&&waveOn?2.1:1.6)*ds);
   if(drop){const dx=drop.x-P.x,dz=drop.z-P.z,d=Math.hypot(dx,dz),m=Math.min(d,R-6);dot(P.x+dx/(d||1)*m,P.z+dz/(d||1)*m,'#58ff7a',5)}
-  if(waveOn){const dx=waveX-P.x,dz=waveZ-P.z,d=Math.hypot(dx,dz),m=Math.min(d,R-8),px=(dx/(d||1)*m+R)*k,pz=(dz/(d||1)*m+R)*k,pu=(performance.now()/500)%1;   // the horde: a pulsing ring, pinned to the edge when off the map
+  if(waveOn)for(const G of HD.g){if(!G.c)continue;const dx=G.x-P.x,dz=G.z-P.z,d=Math.hypot(dx,dz),m=Math.min(d,R-8),px=(dx/(d||1)*m+R)*k,pz=(dz/(d||1)*m+R)*k,pu=(performance.now()/500)%1;   // the horde: a pulsing ring, pinned to the edge when off the map
     x.strokeStyle=`rgba(255,160,24,${1-pu})`;x.lineWidth=3;x.beginPath();x.arc(px,pz,8+pu*20,0,7);x.stroke();x.fillStyle='#ffa018';x.font='bold 20px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('☠',px,pz)}
   x.save();x.translate(Wd/2,Wd/2);x.rotate(Math.PI-P.yaw);x.fillStyle='#fff';x.beginPath();x.moveTo(0,-10);x.lineTo(7,8);x.lineTo(-7,8);x.fill();x.restore();
 }
@@ -2089,7 +2089,7 @@ function startNode(){let sx=0,sz=0,c=0;for(const s of roadSegs)if(s[4]===LARIOS)
   return best}
 function startYaw(n){let b=null,bz=1e9;for(const v of ADJ[n])if(nodeName[v]===LARIOS&&NZ[v]<bz){bz=NZ[v];b=v}return b===null?Math.PI:Math.atan2(NX[b]-NX[n],NZ[b]-NZ[n])}
 async function resetGame(saved){gridOK=false;
-  zombies=[];people=[];for(const p of pickups)scene.remove(p.g);pickups=[];for(const t of tiles.values())if(t.state==='ready')unloadTile(t);clearLoose();for(const t of tiles.values())t.first=true;
+  zombies=[];people=[];HD.g=[];HD.wait=0;for(const p of pickups)scene.remove(p.g);pickups=[];for(const t of tiles.values())if(t.state==='ready')unloadTile(t);clearLoose();for(const t of tiles.values())t.first=true;
   if(player)player.dieT=0;Object.assign(P,{by:Math.PI,turn:0,hp:100,st:100,w:0,unl:1,mags:[15,7,30],ammo:15,cd:0,rel:0,hurtT:0,yaw:Math.PI,pitch:0,aimK:0,rec:0,sit:null,cl:0,pole:null,car:null,hid:false,act:null,bottles:0,rep:0,y:0,vy:0,vl:null,cr:false,crK:0,airK:0});bags.length=0;evts.length=0;USE.tgt=USE.push=null;kills=0;civK=0;dryT=-99;clearPolice(0);initFlow();rescued=0;day=1;tday=.1;wave=0;waveT=34;waveOn=false;grace=saved&&saved.hp>0?0:26;
   const n=startNode();P.x=NX[n];P.z=NZ[n];P.yaw=P.by=startYaw(n);
   if(saved&&saved.hp>0){Object.assign(P,{hp:saved.hp,ammo:saved.ammo,unl:saved.unl,w:saved.w,mags:saved.mags,x:saved.x,z:saved.z,yaw:saved.yaw||0,by:saved.yaw||0});kills=saved.kills;day=saved.day;tday=saved.t;rescued=saved.rescued||0}
@@ -2199,24 +2199,69 @@ function useSmart(q){const now=performance.now(),tour=q.vis||Math.random()<.25;
   let best=null,bd=1e9;for(const t of tiles.values()){if(t.state!=='ready'||!t.ix)continue;for(const o of t.ix){const R=o.k==='bin'?6:o.k==='shop'?10:12,d=(o.x-q.x)**2+(o.z-q.z)**2;if(d>R*R||d>=bd||o.done&&o.k!=='shop'||o.k==='shop'&&o.shut||(o.sbT||0)>now)continue;if(o.k!=='shop'&&o.k!=='bin'&&o.k!=='stall')continue;bd=d;best=o}}
   if(!best)return false;const o=best,k=o.k,dur=k==='bin'?rnd(1.5,2.6):k==='stall'?rnd(5,9):rnd(4,10),a=rnd(6.283),r=k==='shop'?rnd(0,.9):rnd(.75,1);o.sbT=now+(k==='shop'?1500:dur*1000+4000);
   q.so={x:o.x+Math.cos(a)*r,z:o.z+Math.sin(a)*r,fx:o.x,fz:o.z,T:-1,to:9,dur,wall:k==='shop',ph:k==='shop'&&Math.random()<.18?1:0};return true}
-function startWave(){ // a horde enters a street 100 to 200 m away (by road) and marches on the player
-  let cand=[];for(const n of activeNodes){const dn=dist[n];if(dn>105&&dn<200&&(NX[n]-P.x)**2+(NZ[n]-P.z)**2>80*80)cand.push(n)}
-  if(!cand.length)for(const n of activeNodes){const e=(NX[n]-P.x)**2+(NZ[n]-P.z)**2;if(dist[n]<1e8&&e>70*70&&e<220*220)cand.push(n)}
-  if(!cand.length){waveT=8;return}
-  wave++;const n=cand[rnd(cand.length)|0],N=Math.min(200,100+(wave-1)*20);
+/* ---------- hordes ----------
+   A horde comes in groups, each down a street of its own, and one street is left open when it sets off. The front walks straight at you. Flanks come up
+   their own streets and wait round the corner until the front is close. The cut-off heads for where you are running to.
+   None of them knows where you are: they share the last place you were seen or heard (K), and search the streets around it when you are not there. */
+const HD={g:[],K:{x:0,z:0,t:0,sure:false},free:-1,tick:0,wait:0};
+function hear(x,z,R){if(!waveOn)return;const R2=R*R;for(const q of zombies)if(q.grp&&!q.dead&&(q.x-x)**2+(q.z-z)**2<R2){const K=HD.K;if(K.sure&&K.t<1)return;K.x=x;K.z=z;K.t=0;K.sure=false;return}}
+// the way to node n from everywhere within half a kilometre, for one group
+function route(G,n){if(G.n===n)return;G.n=n;const D=G.dist,X=G.nxt;D.fill(1e9);if(n<0)return;D[n]=0;X[n]=n;fq.length=0;fq.push(n);
+  for(let qi=0;qi<fq.length;qi++){const u=fq[qi],a=ADJ[u],du=D[u];if(du>520)continue;for(let k=0;k<a.length;k++){const v=a[k],nd=du+Math.hypot(NX[u]-NX[v],NZ[u]-NZ[v]);if(nd<D[v]-.01){D[v]=nd;X[v]=u;fq.push(v)}}}}
+// the streets that lead to you: possible starting points grouped by where their way in passes at about 60 m (further out if few streets fork that close)
+function gates(){let L;for(const r of[60,80,100]){L=gatesAt(r);if(L.length>2)break}return L}
+function gatesAt(r){const L=[];for(const n of activeNodes){const dn=dist[n];if(!(dn>105&&dn<200)||(NX[n]-P.x)**2+(NZ[n]-P.z)**2<80*80)continue;let m=n,k=0;while(dist[m]>r&&k++<400&&nxt[m]>=0&&nxt[m]!==m)m=nxt[m];
+    let q=L.find(q=>(NX[q.m]-NX[m])**2+(NZ[q.m]-NZ[m])**2<20*20);if(!q)L.push(q={m,c:[],a:Math.atan2(NX[m]-P.x,NZ[m]-P.z)});q.c.push(n)}
+  return L}
+const adiff=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+// c infected come into one of those streets as a group
+function enter(q,c,role,o){const n=q.c[rnd(q.c.length)|0],G={role,state:'go',n:-2,at:n,gate:q.m,c,x:NX[n],z:NZ[n],lead:999,hold:0,via:-1,s:-1,sT:0,ahead:-1,dist:o?o.dist:new Float32Array(NX.length),nxt:o?o.nxt:new Int32Array(NX.length)},R=Math.sqrt(c)*.8;
+  route(G,nearestNode(HD.K.x,HD.K.z,true));HD.g.push(G);
+  for(let i=0;i<c;i++){const z=spawnZombieAt(n,60),a=rnd(6.283),r=Math.sqrt(Math.random())*R;z.x=NX[n]+Math.cos(a)*r;z.z=NZ[n]+Math.sin(a)*r;if(inBuilding(z.x,z.z)){z.x=NX[n]+rnd(-1.5,1.5);z.z=NZ[n]+rnd(-1.5,1.5)}z.wave=wave;z.grp=G;z.node=n;
+    if(z.type===0&&Math.random()<Math.min(.22,.03*wave)){z.type=2;z.sp=rnd(2.4,3.1);z.hp=55}}}
+function startWave(){
+  let gs=gates();if(!gs.length){const c=[];for(const n of activeNodes){const e=(NX[n]-P.x)**2+(NZ[n]-P.z)**2;if(dist[n]<1e8&&e>70*70&&e<220*220)c.push(n)}if(c.length)gs=[{m:-1,c,a:0}]}
+  if(!gs.length){waveT=8;return}
+  wave++;const N=Math.min(200,100+(wave-1)*20),want=wave<3?2:wave<6?3:4,k=Math.max(1,Math.min(want,gs.length-1)),use=[gs.splice(rnd(gs.length)|0,1)[0]];
+  // the cut-off takes the street you are facing, the rest whatever is furthest from those already taken
+  while(use.length<k){let b=0,bs=-1;gs.forEach((q,i)=>{const s=use.length===1?Math.PI-adiff(q.a,P.yaw)+.5*adiff(q.a,use[0].a):Math.min(...use.map(u=>adiff(q.a,u.a)));if(s>bs){bs=s;b=i}});use.push(gs.splice(b,1)[0])}
+  HD.free=gs.length?gs[rnd(gs.length)|0].m:-1;
   if(zombies.length+N>ZMAX+90){let need=zombies.length+N-(ZMAX+90);for(let i=zombies.length-1;i>=0&&need>0;i--){const z=zombies[i];if(!z.wave&&z.alert<=0&&(z.x-P.x)**2+(z.z-P.z)**2>110*110){zombies[i]=zombies[zombies.length-1];zombies.pop();need--}}}
-  const R=Math.sqrt(N)*.8;
-  for(let i=0;i<N;i++){const z=spawnZombieAt(n,60),a=rnd(6.283),r=Math.sqrt(Math.random())*R;z.x=NX[n]+Math.cos(a)*r;z.z=NZ[n]+Math.sin(a)*r;if(inBuilding(z.x,z.z)){z.x=NX[n]+rnd(-1.5,1.5);z.z=NZ[n]+rnd(-1.5,1.5)}z.wave=wave;z.node=n;
-    if(z.type===0&&Math.random()<Math.min(.22,.03*wave)){z.type=2;z.sp=rnd(2.4,3.1);z.hp=55}}
-  waveOn=true;waveN=N;waveLeft=N;waveAge=0;waveX=NX[n];waveZ=NZ[n];
-  sfx.siren();callPolice(n);
+  for(const z of zombies)z.grp=null;const ON=HD.g;HD.g=[];HD.K={x:P.x,z:P.z,t:0,sure:false};HD.tick=0;
+  HD.wait=k<2&&gs.length?Math.round(N*.4):0;   // only two ways in: part of the horde comes by the other one, but later
+  const M=N-HD.wait,front=k>1?Math.round(M*.45):M,side=Math.round((M-front)/Math.max(1,k-1));
+  use.forEach((q,i)=>enter(q,i?i===k-1?M-front-side*(k-2):side:front,i===0?'front':i===1?'cut':'flank',ON[i]));
+  const F=HD.g[0];waveOn=true;waveN=N;waveLeft=N;waveAge=0;waveX=F.x;waveZ=F.z;
+  sfx.siren();callPolice(F.at);
 }
+function updHorde(dt){const K=HD.K,L=HD.g;K.t+=dt;for(const G of L){G.c=0;G.sx=G.sz=0;G.lead=999;G.see=false}
+  for(const z of zombies){const G=z.grp;if(!G||z.dead)continue;G.c++;G.sx+=z.x;G.sz+=z.z;const d=Math.hypot(z.x-K.x,z.z-K.z);if(d<G.lead)G.lead=d;if(z.see&&(z.x-P.x)**2+(z.z-P.z)**2<2500)G.see=true}
+  if(L.some(G=>G.see)){K.x=P.x;K.z=P.z;K.t=0;K.sure=true}
+  else if(K.t>25){const a=rnd(6.283),r=rnd(8,25);K.x=P.x+Math.cos(a)*r;K.z=P.z+Math.sin(a)*r;K.t=8;K.sure=false;for(const G of L)G.s=-1}   // nobody has seen you for a while: they pick up your trail again, roughly
+  const big=L.reduce((a,b)=>b.c>a.c?b:a,L[0]),front=L[0].c?L[0]:big;
+  for(const G of L){if(!G.c)continue;G.x=G.sx/G.c;G.z=G.sz/G.c;
+    if(G.c<8&&G!==big){for(const z of zombies)if(z.grp===G){z.grp=big;z.node=-1}G.c=0;continue}   // a handful left: they join the largest group
+    if(K.t<1)G.s=-1;
+    if(G===front||G.see)G.state='close';
+    else if(G.state==='go'&&G.lead<45&&G.via<0){G.state='hold';G.hold=0}
+    else if(G.state==='hold'){G.hold+=dt;if(front.lead<30||G.hold>25||waveAge>80)G.state='close'}
+    else if(G.state==='close'&&G.lead>75)G.state='go';   // you broke through: round the side again
+    if(G.via>=0&&(G.x-NX[G.via])**2+(G.z-NZ[G.via])**2<15*15)G.via=-1}
+  if(HD.free>=0&&waveAge>50){const G=L.find(G=>G!==front&&G.c&&G.state!=='close')||(L.length>2?L.find(G=>G!==front&&G.c):null);if(G){G.via=HD.free;G.state='go'}HD.free=-1}   // the street left open does not stay open
+  if(HD.wait&&waveAge>20){const gs=gates(),a=Math.atan2(front.x-P.x,front.z-P.z);if(gs.length){let b=gs[0];for(const q of gs)if(adiff(q.a,a)>adiff(b.a,a))b=q;enter(b,HD.wait,'flank');HD.wait=0;sfx.siren()}}
+  // one group a tick looks at its route again
+  const G=L[HD.tick++%L.length];if(!G.c)return;let n=-1;G.ahead=-1;
+  if(G.via>=0)n=G.via;
+  else if(G.role==='cut'&&K.sure&&K.t<5&&P.speed>3.5&&G.lead>25){let b=-1,bs=1e9;const ha=P.car?P.car.a:Math.atan2(Math.sin(P.by),Math.cos(P.by)),x=P.x+Math.sin(ha)*45,z=P.z+Math.cos(ha)*45;for(const m of activeNodes){if(dist[m]>110)continue;const e=(NX[m]-x)**2+(NZ[m]-z)**2;if(e<bs){bs=e;b=m}}n=G.ahead=b}
+  if(n<0&&K.t>4&&(G.s>=0||G.lead<9)){G.sT-=dt*L.length;if(G.s<0||G.sT<=0||(G.x-NX[G.s])**2+(G.z-NZ[G.s])**2<40){let b=-1;for(let i=0;i<30&&b<0;i++){const m=activeNodes[rnd(activeNodes.length)|0],e=(NX[m]-K.x)**2+(NZ[m]-K.z)**2;if(e>200&&e<4200)b=m}G.s=b;G.sT=10}n=G.s}   // not here: try the streets around
+  route(G,n>=0?n:nearestNode(K.x,K.z,true))}
 function updWave(dt){updPolice(dt);updAmbient(dt);updFlow(dt);
-  if(waveOn){waveAge+=dt;waveChk-=dt;if(waveChk>0)return;waveChk=.5;let c=0,sx=0,sz=0;for(const z of zombies)if(z.wave===wave&&!z.dead){c++;sx+=z.x;sz+=z.z}waveLeft=c;if(c){waveX=sx/c;waveZ=sz/c}
-    if(c<=Math.max(2,waveN*.1)){waveOn=false;waveT=45;sfx.drop()}
-    else if(waveAge>170){waveOn=false;waveT=25}}
+  if(waveOn){waveAge+=dt;waveChk-=dt;if(waveChk>0)return;waveChk=.5;updHorde(.5);let c=0,sx=0,sz=0;for(const z of zombies)if(z.wave===wave&&!z.dead){c++;sx+=z.x;sz+=z.z}waveLeft=c+=HD.wait;if(c>HD.wait){waveX=sx/(c-HD.wait);waveZ=sz/(c-HD.wait)}
+    if(c<=Math.max(2,waveN*.1)){endWave();waveT=45;sfx.drop()}
+    else if(waveAge>200){endWave();waveT=25}}
   else{waveT-=dt;if(waveT<=0)startWave()}
 }
+function endWave(){waveOn=false;HD.wait=0;for(const z of zombies)z.grp=null}
 function bite(q,z){if(P.host===q)P.host=null;q.vl=null;q.vy=0;q.ang=0;q.cor=0;q.aim=0;unseat(q);evt(q.x,q.z,26,.6,'scream');if(q.bag){q.bag=false;dropBag(q)}if(q.pole){q.pole.busy=false;q.pole=null}q.cl=0;q.pose=0;q.hidden=false;q.phone=0;q.state='dead';q.t=rnd(4.5,8);q.fall=0;{const r=Math.random();q.dk=r<.5?'DB':r<.75?'DS':'DF';q.yaw=q.dk==='DF'?Math.atan2(q.x-z.x,q.z-z.z):Math.atan2(z.x-q.x,z.z-q.z)}z.feed=2.4;z.yaw=Math.atan2(q.x-z.x,q.z-z.z);z.prey=null;burst(q.x,1.3,q.z,10,0,2,3,.8);decal(q.x,q.z,.6,0x3a0404);const d=Math.hypot(q.x-P.x,q.z-P.z);if(d<45)sfx.scream(clamp(1.4-d/40,.3,1.3))}
 function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
   frameN++;tday+=dt/CYCLE;screamT-=dt;
@@ -2283,8 +2328,11 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     else if(z.bt>0&&!z.see){z.bt-=zdt;tx=z.bx;tz=z.bz;speed=(tx-z.x)**2+(tz-z.z)**2>1.3?z.sp*1.3:0}
     else if(z.alert>0){z.alert-=zdt;speed=(z.type===2?z.sp:z.sp*1.25)*1.3;
       if(z.see&&d<50){tx=P.x;tz=P.z;z.node=-1}
-      else{if(z.node<0)z.node=nearestNode(z.x,z.z,d<120);
-        if(z.node>=0&&dist[z.node]<1e8){if((NX[z.node]-z.x)**2+(NZ[z.node]-z.z)**2<2.2)z.node=nxt[z.node];tx=NX[z.node];tz=NZ[z.node]}else{tx=z.x;tz=z.z;speed=0}}
+      else{const H=z.grp,D=H?H.dist:dist,X=H?H.nxt:nxt;if(z.node<0)z.node=nearestNode(z.x,z.z,d<120);
+        if(H&&H.state==='hold'){tx=z.x;tz=z.z;speed=0}   // waiting round the corner
+        else if(z.node>=0&&D[z.node]<1e8){if((NX[z.node]-z.x)**2+(NZ[z.node]-z.z)**2<2.2)z.node=X[z.node];tx=NX[z.node];tz=NZ[z.node];
+          if(H&&z.node===H.n){const q=H.s>=0||H.via>=0||H.ahead>=0?null:HD.K,a=z.lp+z.wob*9;tx=(q?q.x:tx)+Math.cos(a)*2.5;tz=(q?q.z:tz)+Math.sin(a)*2.5}}   // the last few metres: spread out over the place itself
+        else{tx=z.x;tz=z.z;speed=0}}
     }else{z.wait-=zdt;speed=0;
       if(z.wait<0){if(z.node<0)z.node=nearestNode(z.x,z.z,false);
         if(z.node>=0){tx=NX[z.node];tz=NZ[z.node];speed=z.sp*.45;if((tx-z.x)**2+(tz-z.z)**2<4){const a=ADJ[z.node];if(Math.random()<.5&&a.length)z.node=a[rnd(a.length)|0];z.wait=rnd(4,22)}}}
@@ -2646,4 +2694,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
