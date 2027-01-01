@@ -103,6 +103,7 @@ game.js           the whole game, one ES module
 world.json        roads, parks, water, names
 tiles/            buildings and terraces per 240 m tile
 people/           character meshes and textures
+sounds/           recorded sounds
 models/           cars, trees, furniture, animation, ground textures
 lib/vendor.js     three.js bundle
 tools/            scripts that produced the data (not needed to play)
@@ -117,6 +118,7 @@ These scripts are kept as a record of how the assets were made. They were writte
 |---|---|
 | `tools/world` | Turns the map extract and terrace data into `world.json` and `tiles/` |
 | `tools/blender` | People conversion and packing, cars, trees, furniture, blood, baked textures |
+| `tools/sound` | Cuts, levels and compresses the recordings |
 | `tools/mocap` | Extracts and loops motion-capture clips |
 | `tools/vendor` | Entry file for the three.js bundle |
 | `tools/test` | Headless-browser screenshot harness |
@@ -126,7 +128,7 @@ These scripts are kept as a record of how the assets were made. They were writte
 - Tested in headless Chrome at desktop and phone sizes, and played on an iPhone. It has not been tested across browsers.
 - Landmarks are modelled from descriptions, not from measured surveys or photographs. Bar and shop names on Muelle Uno and Plaza del Obispo are invented.
 - Building heights are estimates. There is no terrain; the city is flat.
-- Sound is synthesised in the browser.
+- Sounds are recordings (`sounds/`), placed around you and duller behind buildings. A few, such as the car horn, are synthesised in the browser. People speak in text only.
 
 ## Contributing
 
