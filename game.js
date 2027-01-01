@@ -1802,7 +1802,7 @@ function take(L){if(P.carry||L.gone)return;wakeAbove(L);unprop(L);const f=FLY.in
 // a chair or a bin is part of the street's merged mesh: sink those vertices and put a loose one in its place
 function takeFixed(m){if(m.gone||P.carry)return;const L=mkLoose(m.kind,m.x,0,m.z,m.yaw);if(!L)return;m.gone=true;if(m.prop)m.prop.gone=true;if(m.seat){const t=tileOf(m.x,m.z),i=t&&t.seats?t.seats.indexOf(m.seat):-1;if(i>=0)t.seats.splice(i,1)}
   const a=m.mesh.geometry.attributes.position;for(let i=m.v0;i<m.v0+m.vn;i++)a.array[i*3+1]=-90;a.addUpdateRange(m.v0*3,m.vn*3);a.needsUpdate=true;take(L)}
-function handPos(L){const s=Math.sin(P.by),c=Math.cos(P.by),K=KIND[L.kind];L.x=P.x+s*.5;L.z=P.z+c*.5;L.y=P.y+1.06-P.crK*.5-K.h*.45;L.yaw=P.by}
+function handPos(L){const s=Math.sin(P.by),c=Math.cos(P.by),K=KIND[L.kind];L.x=P.x+s*.43;L.z=P.z+c*.43;L.y=P.y+1.06-P.crK*.5-K.h*.45;L.yaw=P.by}
 function putDown(){const L=P.carry;if(!L)return;P.carry=null;const s=Math.sin(P.yaw),c=Math.cos(P.yaw),d=Math.max(.15,Math.min(.85,rayWalls(P.x,P.z,s,c,1.3)-KIND[L.kind].r-.05));L.x=P.x+s*d;L.z=P.z+c*d;L.yaw=P.yaw;L.y=0;
   for(const o of LOOSE)if(o!==L&&o.prop&&o.prop.top&&o.prop.top<1.3&&!o.lie&&(o.x-L.x)**2+(o.z-L.z)**2<.16&&o.prop.top>L.y){L.y=o.prop.top;L.x=o.x;L.z=o.z}   // onto the stack
   L.y+=.04;launch(L);noise(.06,500,.16)}
@@ -1839,12 +1839,14 @@ function spawnPickup(type,n){
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,6,5,1,true),new THREE.MeshBasicMaterial({color:ammo?new THREE.Color(.6,1.6,.4):new THREE.Color(1.5,1.5,1.5),transparent:true,opacity:.22,blending:THREE.AdditiveBlending,depthWrite:false}));beam.position.y=3;g.add(beam);
   g.position.set(e.x,.16,e.z);g.rotation.y=rnd(6);scene.add(g);pickups.push({type,x:e.x,z:e.z,g});
 }
+// news about supplies: green, under the street name at the top left
+function supply(t){const e=$('sup');e.textContent=t;e.classList.remove('off');clearTimeout(supply.t);supply.t=setTimeout(()=>e.classList.add('off'),5000)}
 function newDrop(){
   if(drop)scene.remove(drop.g);
   const ok=landmarks.filter(l=>{const d=Math.hypot(l.x-P.x,l.z-P.z);return d>140&&d<520}),pool=ok.length?ok:landmarks,L=pool[rnd(pool.length)|0];
   const g=new THREE.Group(),crate=new THREE.Mesh(new THREE.BoxGeometry(1.3,1,1.3),lit(new THREE.MeshStandardMaterial({color:0x4b5a3a,roughness:.7,metalness:.3})));crate.position.y=.5;crate.castShadow=true;
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,160,8,1,true),new THREE.MeshBasicMaterial({color:new THREE.Color(.5,2.4,.7),transparent:true,opacity:.22,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,fog:false}));beam.position.y=80;
-  g.add(crate,beam);g.position.set(L.x,0,L.z);scene.add(g);drop={x:L.x,z:L.z,g,name:L.name};toast('Supply drop: '+L.name,3600);
+  g.add(crate,beam);g.position.set(L.x,0,L.z);scene.add(g);drop={x:L.x,z:L.z,g,name:L.name};supply('Supply drop: '+L.name);
 }
 
 /* ---------- using the street: bins, shutters, benches, lamp posts, cars, other people ---------- */
@@ -2100,11 +2102,6 @@ const zC=new Grid(7,48),pG=new Grid(2.5,128);
 let grace=0,panT=0;
 let wave=0,waveT=38,waveOn=false,waveN=0,waveLeft=0,waveAge=0,waveX=0,waveZ=0,waveChk=0;
 const COMP=['north','north-east','east','south-east','south','south-west','west','north-west'];
-// The horde line: where it comes from and how far it is. It shows when a horde sets off and once more when it is close, then fades.
-const HL={t:0,near:false,from:''};
-function hordeLine(dt){const e=$('horde');if(HL.t>0)HL.t-=dt;if(!waveOn||waveLeft<=0)HL.t=0;
-  const d=Math.hypot(waveX-P.x,waveZ-P.z);if(waveOn&&!HL.near&&d<50){HL.near=true;HL.t=5}
-  if(HL.t>0){const s='Horde from '+HL.from+', '+Math.round(d/5)*5+' m';if(e.textContent!==s)e.textContent=s}e.classList.toggle('off',!(HL.t>0))}
 const COPB=[],polCars=[];
 // when a horde is reported, two patrol cars block the street between it and you and the officers hold the line: they shoot, and they can be overrun
 function policeCar(x,z,a){const T=CARS[15];if(!T)return;const n=T.pos.length/3,col=new Float32Array(n*3);let top=0;for(let i=0;i<n;i++){const tn=T.tint[i];col[i*3]=tn?.9:T.col[i*3];col[i*3+1]=tn?.9:T.col[i*3+1];col[i*3+2]=tn?.87:T.col[i*3+2];top=Math.max(top,T.pos[i*3+1])}
@@ -2117,8 +2114,7 @@ function callPolice(n){if(!COPB.length)return;let m=n,d=0;for(let k=0;k<60&&d<60
   const u=nxt[m];if(u===undefined||u<0||u===m||dist[m]<30)return;let ux=NX[u]-NX[m],uz=NZ[u]-NZ[m];const l=Math.hypot(ux,uz)||1;ux/=l;uz/=l;const px=-uz,pz=ux,cx=NX[m],cz=NZ[m];
   clearPolice(2);for(const s of[-1,1]){const x=cx+px*s*2.5,z=cz+pz*s*2.5;if(!inBuilding(x,z))policeCar(x,z,Math.atan2(px,pz)+s*.22)}
   const N=TOUCH?4:7;let got=0;for(let i=0;i<N;i++){const k=(i-(N-1)/2)*1.3,f=2.3+hash(i*3.1+m)*1.6,x=cx+px*k+ux*f,z=cz+pz*k+uz*f;if(inBuilding(x,z))continue;const n0=people.length;spawnPerson(x,z,m,null,true);if(people.length===n0)continue;
-    const q=people[people.length-1];if(q.seat)unseat(q);Object.assign(q,{x,z,cop:true,rb:COPB[i%COPB.length],rig:2,s:rnd(.97,1.04),lf:0,bag:false,phone:0,kid:false,age:2,yaw:Math.atan2(-ux,-uz),state:'cop',plan:null,chat:null,pose:0,aim:0,ct:rnd(.3,1),tn:'Policía'});got++}
-  if(got)toast('Police are blocking the street',2600)}
+    const q=people[people.length-1];if(q.seat)unseat(q);Object.assign(q,{x,z,cop:true,rb:COPB[i%COPB.length],rig:2,s:rnd(.97,1.04),lf:0,bag:false,phone:0,kid:false,age:2,yaw:Math.atan2(-ux,-uz),state:'cop',plan:null,chat:null,pose:0,aim:0,ct:rnd(.3,1),tn:'Policía'});got++}}
 function copAI(q,dt){q.state='cop';q.moving=0;q.sp=0;q.cyc=(q.cyc+dt*.4)%1;q.aim=Math.max(0,(q.aim||0)-dt);q.sh=Math.max(0,(q.sh||0)-dt);q.ct-=dt;
   if(q.tg&&!q.tg.dead&&q.aim>0)turn(q,q.tg.x-q.x,q.tg.z-q.z,dt*12);if(q.ct>0)return;q.ct=rnd(.45,.95);
   let best=null,bd=30*30;for(const z of zombies){if(z.dead||z.rise>0)continue;const d=(z.x-q.x)**2+(z.z-q.z)**2;if(d<bd){bd=d;best=z}}
@@ -2212,8 +2208,7 @@ function startWave(){ // a horde enters a street 100 to 200 m away (by road) and
   for(let i=0;i<N;i++){const z=spawnZombieAt(n,60),a=rnd(6.283),r=Math.sqrt(Math.random())*R;z.x=NX[n]+Math.cos(a)*r;z.z=NZ[n]+Math.sin(a)*r;if(inBuilding(z.x,z.z)){z.x=NX[n]+rnd(-1.5,1.5);z.z=NZ[n]+rnd(-1.5,1.5)}z.wave=wave;z.node=n;
     if(z.type===0&&Math.random()<Math.min(.22,.03*wave)){z.type=2;z.sp=rnd(2.4,3.1);z.hp=55}}
   waveOn=true;waveN=N;waveLeft=N;waveAge=0;waveX=NX[n];waveZ=NZ[n];
-  const dx=NX[n]-P.x,dz=NZ[n]-P.z,ci=(Math.round(Math.atan2(dx,-dz)/(Math.PI/4))+8)%8,nm=nodeName[n]>=0?W.names[nodeName[n]]:'';
-  HL.from=nm||'the '+COMP[ci];HL.near=Math.hypot(dx,dz)<50;HL.t=7;sfx.siren();callPolice(n);
+  sfx.siren();callPolice(n);
 }
 function updWave(dt){updPolice(dt);updAmbient(dt);updFlow(dt);
   if(waveOn){waveAge+=dt;waveChk-=dt;if(waveChk>0)return;waveChk=.5;let c=0,sx=0,sz=0;for(const z of zombies)if(z.wave===wave&&!z.dead){c++;sx+=z.x;sz+=z.z}waveLeft=c;if(c){waveX=sx/c;waveZ=sz/c}
@@ -2394,7 +2389,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     let saved=0;for(let i=people.length-1;i>=0;i--)if(people[i].state==='follow'&&Math.hypot(people[i].x-P.x,people[i].z-P.z)<25){rmPerson(i);saved++}
     rescued+=saved;P.ammo+=24+saved*8;P.hp=Math.min(100,P.hp+45);sfx.drop();burst(drop.x,1,drop.z,30,4,3,6,1);
     let msg='Supplies';if(saved)msg+=' · '+saved+(saved>1?' people':' person')+' evacuated';
-    if(P.unl<WEAP.length){P.unl++;P.w=P.unl-1;msg+=' · '+WEAP[P.w].n}toast(msg,3800);
+    if(P.unl<WEAP.length){P.unl++;P.w=P.unl-1;msg+=' · '+WEAP[P.w].n}supply(msg);
     scene.remove(drop.g);drop=null;setTimeout(()=>{if(state==='play'&&!drop)newDrop()},25000)}
   for(const p of props){const o=p.own;if(o&&o.kind==='car'&&o.burn>0&&p===o.parts[0]){o.burn-=dt;if(Math.random()<.6)part(o.x+rnd(-.8,.8),1.2,o.z+rnd(-.8,.8),rnd(-.4,.4),rnd(2,4),rnd(-.4,.4),rnd(.5,1.1),Math.random()<.6?2:3)}}
   let fk=0;const ftm=performance.now()/1e3;for(const t of tiles.values())if(t.state==='ready'&&t.fires)for(const f of t.fires)if((f[0]-P.x)**2+(f[1]-P.z)**2<2500){const fy=f[2]||.9;
@@ -2535,7 +2530,7 @@ function hud(dt){
   else $('obj').style.display='none';
   nameT-=.12;if(nameT<=0){nameT=.6;let bd=1e9,bn=-1;for(const s of roadSegs){const mx=(s[0]+s[2])/2-P.x,mz=(s[1]+s[3])/2-P.z;if(mx*mx+mz*mz>6400)continue;const ex=s[2]-s[0],ez=s[3]-s[1],l2=ex*ex+ez*ez;let t=l2?((P.x-s[0])*ex+(P.z-s[1])*ez)/l2:0;t=clamp(t,0,1);const d=(P.x-s[0]-ex*t)**2+(P.z-s[1]-ez*t)**2;if(d<bd&&W.names[s[4]]){bd=d;bn=s[4]}}
     $('street').textContent=bn>=0&&bd<900?W.names[bn]:'Málaga'}
-  hordeLine(.12);if(hud.car!==!!P.car){hud.car=!!P.car;drawTips()}
+  if(hud.car!==!!P.car){hud.car=!!P.car;drawTips()}
   panT-=.12;if(panT<=0){panT=.7;let n=0,sx=0,sz=0;for(const q of people)if(q.state==='panic'&&(q.x-P.x)**2+(q.z-P.z)**2<1300){n++;sx+=q.thX;sz+=q.thZ}   // say where the fear is coming from, so a running crowd makes sense
     if(n>=5&&!zombies.some(z=>!z.dead&&z.see&&(z.x-P.x)**2+(z.z-P.z)**2<900)){const dx=sx/n-P.x,dz=sz/n-P.z;if(dx*dx+dz*dz>64){toast('People are running from the '+COMP[(Math.round(Math.atan2(dx,-dz)/(Math.PI/4))+8)%8],2600);panT=14}}}
   if(TOUCH){$('bAim').classList.toggle('on',input.aim);$('bCr').classList.toggle('on',P.cr);$('tj').style.display=P.car?'none':''}
