@@ -31,6 +31,33 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 | Sky (`models/sky-dusk.jpg`, `models/sky-dusk-hdr.png`) | Poly Haven "qwantani_sunset_puresky", converted with `tools/sky/build.mjs` | CC0 |
 | Paving, plaster, stone (`models/tx_ped*`, `tx_pav*`, `tx_plastern`, `tx_stone*`) | Baked from procedural Blender materials made for this game | Apache License 2.0, with the game |
 
+## Sounds
+
+All from [OpenGameArt](https://opengameart.org), all CC0, cut and compressed with `tools/sound/build.mjs` into `sounds/`.
+
+| What | Source | Author |
+|---|---|---|
+| Pistol, rifle and shotgun | [gunshot-sounds](https://opengameart.org/content/gunshot-sounds) | Tabasco |
+| Reload | [handgun-reload-sound-effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol |
+| Empty click | [gun-reload-lock-or-click-sound](https://opengameart.org/content/gun-reload-lock-or-click-sound) | pauliuw |
+| Infected | [zombies-sound-pack](https://opengameart.org/content/zombies-sound-pack) | artisticdude |
+| Infected | [zombie-moans](https://opengameart.org/content/zombie-moans) | Darsycho |
+| Scream | [girly-scream](https://opengameart.org/content/girly-scream) | Ferk |
+| Player hurt | [80-cc0-creature-sfx](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck |
+| Blows | [37-hitspunches](https://opengameart.org/content/37-hitspunches) | Independent.nu |
+| Breaking, falling, metal | [75-cc0-breaking-falling-hit-sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck |
+| Wood, sheet metal, door, keys | [100-cc0-metal-and-wood-sfx](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck |
+| Glass | [glass-break](https://opengameart.org/content/glass-break) | Till Behrend |
+| Explosions | [25-cc0-bang-firework-sfx](https://opengameart.org/content/25-cc0-bang-firework-sfx) | rubberduck |
+| Explosion rumble | [muffled-distant-explosion](https://opengameart.org/content/muffled-distant-explosion) | NenadSimic |
+| Footsteps | [fantozzis-footsteps-grasssand-stone](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi |
+| Street voices | [crowd-shoutingspeaking-ambience](https://opengameart.org/content/crowd-shoutingspeaking-ambience) | StarNinjas |
+| Siren | [sirens-and-alarm-noise](https://opengameart.org/content/sirens-and-alarm-noise) | aquinn |
+| Gulls | [solo-seagull-sound-effects](https://opengameart.org/content/solo-seagull-sound-effects) | Rango Mango |
+| Waves | [beach-ocean-waves](https://opengameart.org/content/beach-ocean-waves) | jasinski |
+| Engine | [racing-car-engine-sound-loops](https://opengameart.org/content/racing-car-engine-sound-loops) | domasx2 |
+| Engine start | [car-engine-start-01](https://opengameart.org/content/car-engine-start-01) | looneybits |
+
 ## Code
 
 | What | Source | Terms |
