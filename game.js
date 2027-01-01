@@ -230,6 +230,7 @@ function renderRefl(){if(!reflRT)return;const hid=[];for(const m of RHIDE)if(m.v
   const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;RU.k.value=0;scene.scale.y=-1;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,cam);renderer.setRenderTarget(null);scene.scale.y=1;scene.updateMatrixWorld(true);
   renderer.shadowMap.autoUpdate=au;for(const m of hid)m.visible=true;RU.tex.value=reflRT.texture;RU.k.value=1}
 const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:TOUCH?0:4,depthTexture:TOUCH?null:new THREE.DepthTexture(4,4)}));
+if(composer.renderTarget2.depthTexture)composer.renderTarget2.depthTexture=new THREE.DepthTexture(4,4);   // three.js 0.170 clones a depth texture onto the same GPU texture: contact shadows would then read the depth they are drawing over, which draws nothing at all
 composer.addPass(new RenderPass(scene,cam));
 // contact shadows: where surfaces meet (feet on paving, the foot of a wall, under a table) the picture darkens a little, read from the depth of the frame
 const ao=new ShaderPass({uniforms:{tDiffuse:{value:null},tDepth:{value:null},uPI:{value:cam.projectionMatrixInverse},uP:{value:new THREE.Vector3(1,1,1)}},
