@@ -46,6 +46,7 @@ Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing
 | R | Reload |
 | V | Swap shoulder |
 | M | Map |
+| H | Show or hide the keys |
 | P | Pause |
 
 **Cars** — E gets in and out, W/S drive and reverse, A/D steer, Space brakes, fire sounds the horn.

@@ -92,6 +92,7 @@ button{font:inherit;color:inherit}
 <button id="bPause">II</button>
 <div id="tb"><button id="bPush"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M5 15V8L3.500 9.500 2.500 8.500 6 4h1V1.500h1.500V7h1V2.500H11V7h1V4h1.500v7c0 2.500-1.500 4-4 4z"/></svg></button><button id="bUse">USE</button><button id="bAim"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5" stroke="currentColor" stroke-width="1.500"/></svg></button><button id="bFire"><svg viewBox="0 0 16 16" width="26" height="26" fill="currentColor"><path d="M6 15V7c0-3 1-5 2-6 1 1 2 3 2 6v8z"/></svg></button><button id="bMelee"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M2 14l1.500-1.500 1 1L3 15zM5 11 13 1.500c1 1.500 1 3 .2 4.300L6.200 12.200z"/></svg></button><button id="bRel"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4v2.500L12 3 8 0z"/></svg></button><button id="bSwap"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M4 1 1 4l3 3V5h8V3H4zM12 9v2H4v2h8v2l3-3z"/></svg></button></div>
 <div class="hud panel" id="bl"><div class="row" id="rH"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 14.200 2.300 8.600a3.600 3.600 0 0 1 5.100-5.100l.6.6.6-.6a3.600 3.600 0 0 1 5.100 5.100z"/></svg><div class="bar" id="hp"><i></i></div><b id="hpt">100</b></div><div class="row" id="rS"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M9.500 1 3 9h4l-1 6 6.500-8.500h-4z"/></svg><div class="bar" id="st"><i></i></div></div></div>
+<div class="hud off" id="tips"></div>
 <div class="hud panel" id="br"><div id="wname">PISTOLA</div><div id="mag"></div><div id="res"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M2.500 7h11v7h-11zM4 3l1-2 1 2v3H4zM7 3l1-2 1 2v3H7zM10 3l1-2 1 2v3h-2z"/></svg><b id="ammo">90</b></div></div>
 <div id="low"><div class="hud panel" id="use"><span id="useT"></span><div class="bar"><i id="useB"></i></div></div>
 <div class="hud off" id="toast" role="status"><b></b><span></span></div><div class="hud off" id="horde"></div></div>
@@ -125,7 +126,7 @@ button{font:inherit;color:inherit}
 <details id="how" class="fold"><summary>Controls</summary><div><table id="keys">
 <tr><td>Touch</td><td>left thumb walks · drag right side to look · AIM zooms and fires by itself on a target · FIRE from the hip · USE and PUSH appear when there is something to use</td></tr>
 <tr><td>Mouse</td><td>look · left click fire · hold right click to aim · wheel swaps weapon</td></tr>
-<tr><td>Keys</td><td>WASD walk · Shift run · E use · G shove or throw a bottle · F machete · R reload · V swap shoulder · M map · P pause</td></tr>
+<tr><td>Keys</td><td>WASD walk · Shift run · E use · G shove or throw a bottle · F machete · R reload · V swap shoulder · M map · P pause · H shows the keys during play</td></tr>
 <tr><td>Cars</td><td>E gets in and out · W/S drive and reverse · A/D steer · Space brakes · click or FIRE sounds the horn</td></tr>
 <tr><td></td><td>Aim for the head: three times the damage. Tap the map to enlarge it; hordes show in orange.</td></tr>
 </table><div id="cfgrow">LOOK SPEED <button id="sM">−</button><span id="sV">1.0×</span><button id="sP">+</button><button id="sI">INVERT Y: OFF</button><button id="sQ">QUALITY: AUTO</button></div></div></details>
@@ -152,6 +153,7 @@ body.touch #low{bottom:auto;top:54%;width:calc(100vw - 24px);max-width:none;gap:
 #says b{display:block;font:700 17px/1.15 var(--sans)}#says i{display:block;font:500 13px/1.2 var(--sans);opacity:.72;margin-top:2px}#says i:empty{display:none}
 #use{background:#14161ad9;border:0;border-radius:24px;padding:7px 16px;font-size:15px;font-weight:600;min-width:0;line-height:1.9}
 #use kbd{display:inline-block;min-width:26px;box-sizing:border-box;border:0;border-radius:5px;padding:6px 7px;margin-right:7px;background:var(--paper);color:var(--ink2);font:700 14px/1 var(--sans);text-align:center}
+#tips{right:8px;bottom:112px;display:grid;justify-items:end;gap:5px;font-size:13px;font-weight:600;text-shadow:0 0 3px #000,0 1px 6px #000;transition:opacity .3s,visibility .3s}#tips kbd{display:inline-block;min-width:22px;box-sizing:border-box;margin-left:7px;padding:4px 6px;border-radius:5px;background:var(--paper);color:var(--ink2);font:700 12px/1 var(--sans);text-align:center;text-shadow:none}body.touch #tips{display:none}
 #use .bar{height:3px;margin:6px 4px 0}
 #wname{font-size:12px;letter-spacing:.04em;font-weight:600}#ammo,#hpt{font-weight:700}
 #card h1{font-weight:800;letter-spacing:.02em}#card .sub{letter-spacing:.12em;font-weight:600}#card p{font-size:15px}

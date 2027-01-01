@@ -2441,7 +2441,7 @@ function hud(dt){
   else $('obj').style.display='none';
   nameT-=.12;if(nameT<=0){nameT=.6;let bd=1e9,bn=-1;for(const s of roadSegs){const mx=(s[0]+s[2])/2-P.x,mz=(s[1]+s[3])/2-P.z;if(mx*mx+mz*mz>6400)continue;const ex=s[2]-s[0],ez=s[3]-s[1],l2=ex*ex+ez*ez;let t=l2?((P.x-s[0])*ex+(P.z-s[1])*ez)/l2:0;t=clamp(t,0,1);const d=(P.x-s[0]-ex*t)**2+(P.z-s[1]-ez*t)**2;if(d<bd&&W.names[s[4]]){bd=d;bn=s[4]}}
     $('street').textContent=bn>=0&&bd<900?W.names[bn]:'Málaga'}
-  hordeLine(.12);
+  hordeLine(.12);if(hud.car!==!!P.car){hud.car=!!P.car;drawTips()}
   panT-=.12;if(panT<=0){panT=.7;let n=0,sx=0,sz=0;for(const q of people)if(q.state==='panic'&&(q.x-P.x)**2+(q.z-P.z)**2<1300){n++;sx+=q.thX;sz+=q.thZ}   // say where the fear is coming from, so a running crowd makes sense
     if(n>=5&&!zombies.some(z=>!z.dead&&z.see&&(z.x-P.x)**2+(z.z-P.z)**2<900)){const dx=sx/n-P.x,dz=sz/n-P.z;if(dx*dx+dz*dz>64){toast('People are running from the '+COMP[(Math.round(Math.atan2(dx,-dz)/(Math.PI/4))+8)%8],2600);panT=14}}}
   if(TOUCH)$('bAim').classList.toggle('on',input.aim);
@@ -2486,9 +2486,13 @@ function gameOver(){
 function pause(on){if(state==='play'&&on){state='pause';if(document.pointerLockElement)document.exitPointerLock();quietAmb();$('stats').textContent=`Night ${day} · ${kills} infected killed · ${rescued} rescued${civK?' · '+civK+' bystander'+(civK>1?'s':'')+' killed':''}`;$('go').textContent='RESUME';$('ov').style.display='flex'}else if(state==='pause'&&!on){state='play';$('ov').style.display='none';last=performance.now();lockPtr()}}
 
 /* ================= input ================= */
+// The keys, listed above the ammunition on a desktop. Each goes once you have used it; H brings the whole list back, or puts it away.
+const TIPS=[['Run','Shift',/^Shift/],['Aim','Right click',/^Mouse2/],['Machete','F',/^KeyF/],['Reload','R',/^KeyR/],['Shove','G',/^KeyG/],['Map','M',/^KeyM/],['Hide or show keys','H',/^$/]],tipUsed=new Set();let tipAll=false;
+function drawTips(){const L=TIPS.filter((t,i)=>tipAll||!tipUsed.has(i)),e=$('tips');if(TOUCH)return;if(L.length>1)e.innerHTML=L.map(t=>`<div>${t[0]}<kbd>${t[1]}</kbd></div>`).join('');e.classList.toggle('off',L.length<2||!!P.car)}
+function useTip(code){if(state!=='play'||TOUCH)return;if(code==='KeyH'){const on=!$('tips').classList.contains('off');tipAll=!on;if(on)TIPS.forEach((t,i)=>tipUsed.add(i))}else{const i=TIPS.findIndex(t=>t[2].test(code));if(i<0||P.car)return;tipUsed.add(i)}drawTips()}
 const keys={};
 function kb(){input.mx=(keys.KeyD?1:0)-(keys.KeyA?1:0);input.my=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);input.run=!!(keys.ShiftLeft||keys.ShiftRight)}
-addEventListener('keydown',e=>{if(e.repeat)return;keys[e.code]=1;kb();if(e.code==='KeyR')startReload();if(e.code==='KeyQ')swap();if(e.code==='KeyF')melee();if(e.code==='KeyE')useKey();if(e.code==='KeyG')shove();if(e.code==='KeyV')P.side=-P.side;if(e.code==='KeyM')toggleMap();if(e.code==='KeyP')pause(state==='play');
+addEventListener('keydown',e=>{if(e.repeat)return;keys[e.code]=1;kb();useTip(e.code);if(e.code==='KeyR')startReload();if(e.code==='KeyQ')swap();if(e.code==='KeyF')melee();if(e.code==='KeyE')useKey();if(e.code==='KeyG')shove();if(e.code==='KeyV')P.side=-P.side;if(e.code==='KeyM')toggleMap();if(e.code==='KeyP')pause(state==='play');
   if(/^Digit[1-3]$/.test(e.code)){const i=+e.code[5]-1;if(i<P.unl){P.w=i;P.rel=0}}if(e.code.startsWith('Arrow')||e.code==='Space'||e.code==='Tab')e.preventDefault()});
 addEventListener('keyup',e=>{keys[e.code]=0;kb()});
 setInterval(()=>{if(state==='play'){if(keys.ArrowLeft)P.yaw+=.04;if(keys.ArrowRight)P.yaw-=.04;if(!TOUCH&&input.held)input.fire=true}},16);
@@ -2496,7 +2500,7 @@ function lockPtr(){if(TOUCH)return;try{const p=canvas.requestPointerLock&&canvas
 // look: slower while aiming, and slower still when the crosshair is on a target (touch), so fine aim is easy
 function look(dx,dy,s){s*=cfg.sens*mix(1,.5,P.aimK)*(TOUCH&&AIM.z?.55:1);P.yaw-=dx*s;P.pitch=clamp(P.pitch-(cfg.inv?-1:1)*dy*s*.85,-.9,.75)}
 canvas.addEventListener('mousemove',e=>{if(state!=='play'||TOUCH)return;const lk=document.pointerLockElement===canvas;if(lk||e.buttons)look(e.movementX||0,e.movementY||0,.0024);else look((e.movementX||0)*.6,(e.movementY||0)*.6,.0024)});
-canvas.addEventListener('mousedown',e=>{if(TOUCH||state!=='play')return;if(document.pointerLockElement!==canvas)lockPtr();if(e.button===0){input.fire=true;input.held=true}else if(e.button===2)input.aim=true});
+canvas.addEventListener('mousedown',e=>{if(TOUCH||state!=='play')return;if(document.pointerLockElement!==canvas)lockPtr();if(e.button===0){input.fire=true;input.held=true}else if(e.button===2){input.aim=true;useTip('Mouse2')}});
 addEventListener('mouseup',e=>{if(TOUCH)return;if(e.button===0){input.fire=false;input.held=false}else if(e.button===2)input.aim=false});
 canvas.addEventListener('wheel',e=>{if(state==='play'){e.preventDefault();swap()}},{passive:false});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
