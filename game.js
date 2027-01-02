@@ -1,4 +1,5 @@
 import {THREE,GLTFLoader,EffectComposer,RenderPass,UnrealBloomPass,ShaderPass,SkeletonUtils} from './lib/vendor.js';
+import {MeshoptDecoder} from './lib/meshopt_decoder.js';
 
 const $=id=>document.getElementById(id);
 const TOUCH=matchMedia('(pointer:coarse)').matches;
@@ -2025,7 +2026,14 @@ function makeRig(boneTex,hi,lo,matOpts,tintMode,headY,front,head,means,keep){
 const BODY={},RSC=[];
 function bodyFor(sex,age){const a=BODY[sex*8+age];return a?a[pick(a.map(b=>b.w))].rb:bodyFor(sex,age?2:0)}
 const PPL_PHONE=['pol1','f01','f02','f07','f09','f13','m02','m03','m06','m08','m17','cf1','cm1'];
-async function loadPeople(){try{const ix=await (await fetch('people/index.json')).json(),hero=ix.list.find(p=>p.id==='hero'),list=ix.list.filter(p=>p.id!=='hero'&&(!TOUCH||PPL_PHONE.includes(p.id))),get=p=>fetch('people/'+p.id+'.bin').then(r=>r.arrayBuffer()),bins=await Promise.all(list.map(get));
+/* people/*.bin are compressed by tools/people/pack.mjs. This puts one back in the layout buildCharacters reads: for each level of detail position, uv, triangles, normal, part, joints, weights, colour.
+   A piece holds blocks that travel side by side, vertex by vertex (at: where each one goes, and its bytes per vertex); the last piece is the triangles. Files that are not packed yet pass through. */
+function unpackPerson(buf,p){if(!p.hi.z)return buf;const src=new Uint8Array(buf),L=[p.hi,p.lo],out=new Uint8Array(L.reduce((s,m)=>s+(m.nV*25+m.nI*2+1&~1),0));let i=0,o=0;
+  for(const m of L){const n=m.nV,t=o+n*10,q=t+m.nI*2,at=[[[o,6],[q+n*3,1]],[[o+n*6,4],[q,3]],[[q+n*4,4],[q+n*8,4]],[[q+n*12,3]]];
+    at.forEach((B,j)=>{const w=j<3?8:4,a=new Uint8Array(n*w);MeshoptDecoder.decodeVertexBuffer(a,n,w,src.subarray(i,i+=m.z[j]));let c=0;for(const [d,k] of B){for(let v=0;v<n;v++)for(let b=0;b<k;b++)out[d+v*k+b]=a[v*w+c+b];c+=k}});
+    MeshoptDecoder.decodeIndexBuffer(out.subarray(t,q),m.nI,2,src.subarray(i,i+=m.z[4]));o=q+n*15;o+=o&1}
+  return out.buffer}
+async function loadPeople(){try{const ix=await (await fetch('people/index.json')).json(),hero=ix.list.find(p=>p.id==='hero'),list=ix.list.filter(p=>p.id!=='hero'&&(!TOUCH||PPL_PHONE.includes(p.id))),get=p=>fetch('people/'+p.id+'.bin').then(r=>r.arrayBuffer()).then(b=>unpackPerson(b,p));await MeshoptDecoder.ready;const bins=await Promise.all(list.map(get));
   const out=list.map((p,i)=>({meta:p,buf:bins[i]}));out.order=ix.order;if(hero)out.hero={meta:hero,buf:await get(hero)};return out}catch(e){console.error('people',e);throw e}}
 function buildCharacters(mo,ppl){
   const tl=new THREE.TextureLoader(),faceFix=0;

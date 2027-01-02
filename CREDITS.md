@@ -71,7 +71,7 @@ All from [OpenGameArt](https://opengameart.org), all CC0, cut and compressed wit
 | What | Source | Terms |
 |---|---|---|
 | `lib/vendor.js` | three.js 0.170 and its example modules | MIT License |
-| Triangle order of the people (`people/*.bin`), made with `tools/people/reorder.mjs`; the library itself is not shipped | [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 by Arseny Kapoulkine | MIT License |
+| `lib/meshopt_decoder.js`, which unpacks the people (`people/*.bin`, packed with `tools/people/pack.mjs`) | [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3, copyright (c) 2016-2026 Arseny Kapoulkine | MIT License (same text as below) |
 | Film curve, distance and haze treatment, sky encoding, and the format of speech bubbles (in `game.js`, `index.html`, `tools/sky/`) | Adapted from [Volta](https://github.com/jcllobet/volta), © 2026 jcllobet, itself a fork of [Boris Bikes](https://github.com/terminum-labs/boris-bikes) by Altan Tutar | MIT License |
 
 ## Made for this game
