@@ -6,7 +6,8 @@ The game was built through a long conversation with Claude (Anthropic's AI model
 
 | | |
 |---|---|
-| ![La Farola lighthouse](docs/screenshots/la-farola.jpg) | ![Muelle Uno with terraces and yachts](docs/screenshots/muelle-uno.jpg) |
+| ![The pergola of Muelle Dos](docs/screenshots/pergola.jpg) | ![El Cubo, Centre Pompidou Málaga](docs/screenshots/cubo.jpg) |
+| ![La Farola lighthouse](docs/screenshots/la-farola.jpg) | ![Plaza de la Marina](docs/screenshots/plaza-marina.jpg) |
 | ![Cruise ship past the lighthouse](docs/screenshots/cruise-ship.jpg) | ![A runner vaulting a parked car](docs/screenshots/street.jpg) |
 
 ## Play it
@@ -60,7 +61,8 @@ Head shots do three times the damage.
 **The city**
 
 - About 2.4 × 1.4 km of central Málaga, streamed in 240 m tiles as you move.
-- Hand-modelled landmarks: the Cathedral, the Roman Theatre, the fountain in Plaza de la Constitución, La Farola lighthouse with a turning beam, Muelle Uno with shop pavilions and terraces, yachts in the marina, a cruise ship, and the planted Paseo del Parque.
+- Hand-modelled landmarks: the Cathedral, the Roman Theatre, the fountain in Plaza de la Constitución, La Farola lighthouse with a turning beam, the white pergola and palm grove of Muelle Dos, El Cubo of the Centre Pompidou, Plaza de la Marina with its fountain, Muelle Uno with its real shops and restaurants, yachts in the marina, a cruise ship, and the planted Paseo del Parque.
+- More than a thousand trees, 400 benches and 65 statues and monuments around the port and the Parque stand where they really are.
 - Café terraces at their real locations with diners, parasols and furniture.
 - A photographed sunset sky, and speech bubbles (Spanish with English underneath). Everything else written during play is one short line in the lower half of the screen.
 - Dusk lighting: a low warm sun, street lamps that light the ground through a baked light map, bloom, wet-ground reflections and contact shadows on desktop.
@@ -101,6 +103,7 @@ index.html        page, HUD and start screen
 favicon.svg       page icon (with PNG fallbacks: favicon-32.png, apple-touch-icon.png)
 game.js           the whole game, one ES module
 world.json        roads, parks, water, names
+port.json         trees, benches, statues, shops and quay buildings of the port
 tiles/            buildings and terraces per 240 m tile
 people/           character meshes and textures
 sounds/           recorded sounds
@@ -126,7 +129,7 @@ These scripts are kept as a record of how the assets were made. They were writte
 ## Known limits
 
 - Tested in headless Chrome at desktop and phone sizes, and played on an iPhone. It has not been tested across browsers.
-- Landmarks are modelled from descriptions, not from measured surveys or photographs. Bar and shop names on Muelle Uno and Plaza del Obispo are invented.
+- The port and Plaza de la Marina follow mapped positions and photographs ([docs/reference/port.md](docs/reference/port.md)); other landmarks are modelled from descriptions. Bar names on Plaza del Obispo are invented.
 - Building heights are estimates. There is no terrain; the city is flat.
 - Sounds are recordings (`sounds/`), placed around you and duller behind buildings. A few, such as the car horn, are synthesised in the browser. People speak in text only.
 
