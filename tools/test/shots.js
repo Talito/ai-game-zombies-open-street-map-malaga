@@ -5,8 +5,8 @@ window.shotTests=()=>{
   const keep={z:zombies.slice(),q:people.slice(),f:flowA.slice(),p:props.slice(),P:{...P}},T=1e-5;
   if(!keep.z.length||!keep.q.length){Math.random=rand;return['needs at least one zombie and one person in the loaded area']}
   const wipe=()=>{zombies.length=people.length=flowA.length=props.length=0;for(const k of['fire','auto','aim','run'])input[k]=false;input.mx=input.my=0;MZ.USE.push=null};
-  const Z=(x,z,o)=>{const e={...keep.z[0],x,z,s:1,hp:500,type:0,dead:false,rise:0,feed:0,alert:0,atk:9,act:0,kx:0,kz:0,hit:0,prey:null,wait:9,at:null,...o};zombies.push(e);return e};
-  const C=(x,z,o)=>{const e={...keep.q[0],x,z,s:1,state:'calm',wait:9,pose:0,hidden:false,cl:0,vy:0,vl:null,pole:null,seat:null,guard:null,chat:null,so:null,wtr:null,plan:null,bag:false,kid:false,fight:false,hasKid:false,cop:false,ang:0,cor:0,aim:0,alarm:0,at:null,...o};people.push(e);return e};
+  const Z=(x,z,o)=>{const e={...keep.z[0],x,z,gy:undefined,dy:0,_x:undefined,s:1,hp:500,type:0,dead:false,rise:0,feed:0,alert:0,atk:9,act:0,kx:0,kz:0,hit:0,prey:null,wait:9,at:null,...o};zombies.push(e);return e};
+  const C=(x,z,o)=>{const e={...keep.q[0],x,z,gy:undefined,dy:0,_x:undefined,s:1,state:'calm',wait:9,pose:0,hidden:false,cl:0,vy:0,vl:null,pole:null,seat:null,guard:null,chat:null,so:null,wtr:null,plan:null,bag:false,kid:false,fight:false,hasKid:false,cop:false,ang:0,cor:0,aim:0,alarm:0,at:null,...o};people.push(e);return e};
   const look=(tx,ty,tz)=>{for(let i=0;i<14;i++){step(T);const cp=Math.cos(P.pitch),cx=AIM.tx-Math.sin(P.yaw)*cp*AIM.dist,cy=AIM.ty-Math.sin(P.pitch)*AIM.dist,cz=AIM.tz-Math.cos(P.yaw)*cp*AIM.dist;P.yaw=Math.atan2(tx-cx,tz-cz);P.pitch=Math.atan2(ty-cy,Math.hypot(tx-cx,tz-cz))}step(T)};
   const reset=(w,k)=>{Object.assign(P,{x:sx,z:sz,yaw:syaw,pitch:0,hp:100,cd:0,rel:0,bloom:0,moving:0,aimK:k||0,w:w||0,car:null,sit:null,cl:0,host:null,act:null,melee:0,grab:0,hurtT:0});P.mags[0]=P.mags[1]=P.mags[2]=9;wipe()};
   const ok=(n,c,d)=>out.push((c?'ok    ':'FAIL  ')+n+(c||d===undefined?'':'  '+JSON.stringify(d)));
