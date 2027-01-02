@@ -9,6 +9,7 @@ The game was built through a long conversation with Claude (Anthropic's AI model
 | ![The pergola of Muelle Dos](docs/screenshots/pergola.jpg) | ![El Cubo, Centre Pompidou Málaga](docs/screenshots/cubo.jpg) |
 | ![La Farola lighthouse](docs/screenshots/la-farola.jpg) | ![Plaza de la Marina](docs/screenshots/plaza-marina.jpg) |
 | ![A city bus at its stop on the Paseo del Parque](docs/screenshots/bus.jpg) | ![A bus stop with its real lines](docs/screenshots/bus-stop.jpg) |
+| ![Riding an electric scooter](docs/screenshots/scooter.jpg) | ![Scooters and bikes at a rack by the Cenachero](docs/screenshots/bike-rack.jpg) |
 | ![Cruise ship past the lighthouse](docs/screenshots/cruise-ship.jpg) | ![A runner vaulting a parked car](docs/screenshots/street.jpg) |
 
 ## Play it
@@ -55,6 +56,8 @@ Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing
 
 **Cars and buses** — E gets in and out, W/S drive and reverse, A/D steer, Space brakes, fire sounds the horn. Stop a bus beside the people following you and up to eight get in.
 
+**Scooters** — E gets on and off, W/S go and brake, A/D steer, Space brakes hard, left click fires the pistol with one hand.
+
 Head shots do three times the damage.
 
 ## What is in it
@@ -65,6 +68,7 @@ Head shots do three times the damage.
 - Hand-modelled landmarks: the Cathedral, the Roman Theatre, the fountain in Plaza de la Constitución, La Farola lighthouse with a turning beam, the white pergola and palm grove of Muelle Dos, El Cubo of the Centre Pompidou, Plaza de la Marina with its fountain, Muelle Uno with its real shops and restaurants, yachts in the marina, a cruise ship, and the planted Paseo del Parque.
 - More than a thousand trees, 400 benches and 65 statues and monuments around the port and the Parque stand where they really are.
 - The 96 city bus stops of the area, where they are, with their names, codes and lines. Three buses drive lines 11, 14 and 34 (one on phones): they stop, people get on and off, and when the infected come everybody runs. You can drive any bus that is standing still, like any car.
+- 77 real bike racks with bikes and 198 electric scooters to ride: faster than running and almost silent, but aim is poor and hitting something at speed throws you off.
 - Café terraces at their real locations with diners, parasols and furniture.
 - A photographed sunset sky, and speech bubbles (Spanish with English underneath). Everything else written during play is one short line in the lower half of the screen.
 - Dusk lighting: a low warm sun, street lamps that light the ground through a baked light map, bloom, wet-ground reflections and contact shadows on desktop.
@@ -106,7 +110,7 @@ favicon.svg       page icon (with PNG fallbacks: favicon-32.png, apple-touch-ico
 game.js           the whole game, one ES module
 world.json        roads, parks, water, names
 port.json         trees, benches, statues, shops and quay buildings of the port
-transport.json    bus stops and the routes of three lines
+transport.json    bus stops, the routes of three lines, bike racks
 logos/            the EMT logo
 tiles/            buildings and terraces per 240 m tile
 people/           character meshes and textures
