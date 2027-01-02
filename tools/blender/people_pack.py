@@ -1,4 +1,5 @@
 # pack step: one texture atlas, one alpha mask and one binary mesh file per person, plus an index
+# afterwards run tools/people/reorder.mjs, which puts the triangles in the order graphics cards draw fastest
 import numpy as np,json,glob,os,sys,colorsys
 from PIL import Image,ImageFilter
 NPZ='/home/claude/mh/npz';SRC='/home/claude/mh/rb/Assets/Avatars';OUT='/home/claude/v3/site/people';os.makedirs(OUT,exist_ok=True)

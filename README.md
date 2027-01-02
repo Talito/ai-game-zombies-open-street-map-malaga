@@ -144,6 +144,7 @@ These scripts are kept as a record of how the assets were made. They were writte
 |---|---|
 | `tools/world` | Turns the map extract and terrace data into `world.json` and `tiles/` |
 | `tools/blender` | People conversion and packing, cars, trees, furniture, blood |
+| `tools/people` | Puts the triangles of the packed people in the order graphics cards draw fastest; run it after packing. This one runs as it is |
 | `tools/textures` | Photo scans to the sizes the game loads |
 | `tools/sound` | Cuts, levels and compresses the recordings |
 | `tools/mocap` | Extracts and loops motion-capture clips |

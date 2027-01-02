@@ -1,0 +1,6 @@
+{
+  "name": "malaga-z-people",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": { "meshoptimizer": "1.3.0" }
+}
