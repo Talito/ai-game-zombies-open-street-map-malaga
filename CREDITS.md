@@ -9,6 +9,7 @@ The game's own code (`index.html`, `game.js`, the scripts in `tools/`) and the a
 | Streets, building footprints, parks, water (`world.json`, `tiles/`) | © OpenStreetMap contributors | Open Database License (ODbL) 1.0. Derived data must stay under ODbL and credit OpenStreetMap. |
 | Trees, benches, statues, planted beds, kiosks, shops and quay buildings of the port, Plaza de la Marina and the Parque (`port.json`) | © OpenStreetMap contributors, extracted with `tools/world/port.py` | ODbL 1.0 |
 | Bus stops, their lines and the routes of lines 11, 14 and 34 (`transport.json`) | Empresa Malagueña de Transportes (EMT), [Ayuntamiento de Málaga open data](https://datosabiertos.malaga.eu), fitted to the game's roads with `tools/world/transport.py`; which stops have a shelter: © OpenStreetMap contributors | CC BY 4.0; ODbL 1.0 |
+| Bike racks (`transport.json`) | [Ayuntamiento de Málaga open data](https://datosabiertos.malaga.eu) and © OpenStreetMap contributors, joined with `tools/world/transport.py` | CC BY 4.0; ODbL 1.0 |
 | Café terrace locations (`tiles/`) | Ayuntamiento de Málaga open data, adapted by the Sol y Sombra project | CC BY-SA 4.0 |
 | Building height estimates | Catastro-based profiles from the Sol y Sombra project, where available | CC BY-SA 4.0 |
 

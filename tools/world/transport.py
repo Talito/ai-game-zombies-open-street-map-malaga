@@ -7,9 +7,11 @@ The folder holds four files, downloaded by hand:
   lp.csv      EMT lines and stops, https://datosabiertos.malaga.eu/recursos/transporte/EMT/EMTLineasYParadas/lineasyparadas.csv
   shapes.csv  EMT route shapes, https://datosabiertos.malaga.eu/recursos/transporte/EMT/lineasYHorarios/shapes.csv
   trips.csv   which shape each line drives, same folder as shapes.csv
-  osm.json    Overpass: nodes with highway=bus_stop around the map (only used for which stops have a shelter)
+  osm.json    Overpass: highway=bus_stop (only used for which stops have a shelter) and amenity=bicycle_parking around the map
+  bici.geojson  the city's bike racks, https://datosabiertos.malaga.eu/recursos/transporte/trafico/da_aparcamientosBici-4326.geojson
 
 Stops: [name, code, x, z, yaw towards the road, shelter, lines]
+Racks: [x, z, yaw across the row, places 0.62 m apart, how many of them hold an electric scooter]. The racks are real; that scooters stand there is made up.
 Routes: n line number, to [[metres along the route, destination shown from there]], p x,z pairs (one every 2 m or so, thinned), s [[metres, index of the stop]]
 """
 import collections, csv, json, math, os, sys
@@ -245,7 +247,49 @@ for c, (name, x, z) in sorted(info.items(), key=lambda a: a[1][1]):
 for r in runs:
     r['s'] = [[round(s, 1), idx[c]] for s, c in r['s'] if c in idx]
     r['p'] = [round(v, 2) for q in thin(r['p']) for v in q]
-json.dump({'stops': out, 'runs': runs}, open(ROOT + '/transport.json', 'w'), separators=(',', ':'), ensure_ascii=False)
+
+# ---- bike racks: both lists, without duplicates, moved off the road and out of whatever stands there ----
+raw = []
+for f in json.load(open(D + '/bici.geojson'))['features']:
+    lo, la = f['geometry']['coordinates'][:2]
+    raw.append((*xz(la, lo), f['properties'].get('NROPLAZAS')))
+for e in json.load(open(D + '/osm.json'))['elements']:
+    if e.get('tags', {}).get('amenity') == 'bicycle_parking':
+        c = e.get('center') or e
+        if 'lat' in c:
+            raw.append((*xz(c['lat'], c['lon']), e['tags'].get('capacity')))
+inp = lambda a, x, z: sum(((a[i + 1] > z) != (a[i - 1] > z)) and x < (a[i - 2] - a[i]) * (z - a[i + 1]) / (a[i - 1] - a[i + 1]) + a[i] for i in range(0, len(a), 2)) % 2 == 1
+solid = trees + [(b[0], b[1]) for b in PORT['benches']] + [(s[0], s[1]) for s in PORT['statues']] + [(b[0], b[1]) for b in PORT['kiosks']] + [(b[0], b[1]) for b in PORT['bins']]
+racks = []
+for x, z, cap in raw:
+    if abs(x) > HX - 12 or abs(z) > HZ - 12 or any(math.hypot(r[0] - x, r[1] - z) < 9 for r in racks):
+        continue
+    cap = int(cap) if str(cap or '').isdigit() else 6
+    h = abs(math.sin(x * 12.9898 + z * 78.233)) * 43758.5453 % 1
+    n = max(3, min(8, cap))
+    near_ = near(x, z)
+    ux, uz = (near_[0][3], near_[0][4]) if near_ else (1, 0)
+    done = None
+    for ring in [0, 1, 2, 3, 4, 5, 6, 8]:
+        for a in range(8 if ring else 1):
+            qx, qz = x + math.cos(a * .785) * ring, z + math.sin(a * .785) * ring
+            for m in (n, 3):
+                w = m * .31
+                pts = [(qx + ux * e - uz * f, qz + uz * e + ux * f) for e in (-w, 0, w) for f in (-.9, 0, .9)]
+                if all(kerb(*q) > .5 and not inside(*q) and not any(inp(s, *q) for s in W['sea'] + W['w']) for q in pts) \
+                        and all(abs((t[0] - qx) * ux + (t[1] - qz) * uz) > w + .6 or abs((t[1] - qz) * ux - (t[0] - qx) * uz) > 1.3 for t in solid) \
+                        and all(math.hypot(s[2] - qx, s[3] - qz) > 3.2 + w for s in out):
+                    done = (qx, qz, m)
+                    break
+            if done:
+                break
+        if done:
+            break
+    if done:
+        qx, qz, m = done   # the row runs along the street; the yaw points across it
+        racks.append([round(qx, 2), round(qz, 2), round(math.atan2(-uz, ux), 3), m, min(m, 1 + int(h * 4))])
+print(len(raw), 'racks listed,', len(racks), 'placed,', sum(r[4] for r in racks), 'scooters')
+json.dump({'stops': out, 'runs': runs, 'racks': racks}, open(ROOT + '/transport.json', 'w'), separators=(',', ':'), ensure_ascii=False)
 print(len(out), 'stops,', sum(s[5] for s in out), 'with a shelter,', os.path.getsize(ROOT + '/transport.json'), 'bytes')
 # a bus 12 m long on each route: does any corner go into a building?
 for r in runs:
