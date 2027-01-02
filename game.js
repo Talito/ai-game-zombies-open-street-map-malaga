@@ -109,6 +109,7 @@ function collide(e,r,y){const air=y>.05;
         if(d2<R*R&&d2>1e-8){const d=Math.sqrt(d2);e.x+=dx/d*(R-d);e.z+=dz/d*(R-d)}}
     }
   }
+  if(BUSES.length)outOfBus(e,r)
 }
 // what is under the feet: the street, or the top of a bench, a table, a bin
 function floorAt(x,z,y){if(y<.05)return 0;let f=0;const a=pgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(a)for(const p of a)if(!p.gone&&p.top>f&&y>=p.top-.15&&(p.x-x)**2+(p.z-z)**2<(p.r+.05)**2)f=p.top;return f}
@@ -345,6 +346,7 @@ function updateLM(time){
   LM.dynT-=1;if(LM.dynT>0)return;LM.dynT=TOUCH?18:8;
   const o=LM.out.getContext('2d');o.globalCompositeOperation='copy';o.drawImage(LM.cur,0,0);o.globalCompositeOperation='lighter';
   for(const t of tiles.values())if(t.state==='ready'&&t.dyn)for(const L of t.dyn){if(Math.abs(L.x-P.x)>170||Math.abs(L.z-P.z)>170)continue;const m=dynMul(L,time);if(m>.02)drawLight(o,L,LM.x0,LM.z0,m)}
+  for(const B of BUSES)if(B.c.mesh.visible)for(const L of B.c.L){const c=B.c,f=L.dir===undefined?0:B_L/2+.1;L.x=c.x+Math.sin(c.a)*f;L.z=c.z+Math.cos(c.a)*f;if(f)L.dir=c.a;L.stamp=-1;drawLight(o,L,LM.x0,LM.z0,1)}
   for(const L of tempLights){const m=L.life/L.life0;if(m>0)drawLight(o,L,LM.x0,LM.z0,m)}
   LM.tex.needsUpdate=true;
 }
@@ -560,9 +562,9 @@ function buildMaterials(){
 }
 const GEO={};
 const PAINT=[['#f2f2ee',.26],['#b9bcc0',.14],['#6e7276',.14],['#141518',.12],['#1b2f52',.08],['#8c1a1a',.07],['#2f5f9a',.05],['#c9bfa5',.03],['#2f4a38',.03],['#c2611a',.02],['#d1b21f',.02],['#4a3526',.02],['#8fb3d1',.02]].map(([h,w])=>{const c=new THREE.Color(h);return{c:[c.r,c.g,c.b],w}});
-function pickCar(h,h2){if(h2>.955)return{t:15,c:[.9,.9,.87]};let r=(h*7919)%1,t=0,s=0;for(const c of CARS)s+=c.share;r*=s;for(;t<CARS.length-1;t++){r-=CARS[t].share;if(r<0)break}
+function pickCar(h,h2){if(h2>.955)return{t:15,c:[.9,.9,.87]};let r=(h*7919)%1,t=0,s=0;for(const c of CARS)s+=c.share;r*=s;for(const n=(BUST<0?CARS.length:BUST)-1;t<n;t++){r-=CARS[t].share;if(r<0)break}
   if(CARS[t].fixed)return{t,c:CARS[t].fixed};let q=(h2*104729)%1,p=0;for(;p<PAINT.length-1;p++){q-=PAINT[p].w;if(q<0)break}return{t,c:t===17?(q<.5?[.9,.9,.87]:PAINT[p].c):PAINT[p].c}}
-function carProps(c,t){for(const p of c.parts)p.gone=true;c.parts=[];const T=CARS[c.type],sa=Math.sin(c.a),ca=Math.cos(c.a),o=T.L/2-T.W/2*.9;for(const k of[-o,o]){const p={x:c.x+sa*k,z:c.z+ca*k,r:T.W/2+.15,own:c,gone:false,hit:1.2,tile:t};c.parts.push(p);addProp(p);if(t.props)t.props.push(p)}}
+function carProps(c,t){for(const p of c.parts)p.gone=true;c.parts=[];const T=CARS[c.type],sa=Math.sin(c.a),ca=Math.cos(c.a),o=T.L/2-T.W/2*.9;for(const k of T.bus?[-4.7,-3.1,-1.55,0,1.55,3.1,4.7]:[-o,o]){const p={x:c.x+sa*k,z:c.z+ca*k,r:T.W/2+(T.bus?.05:.15),own:c,gone:false,hit:1.2,tile:t,hh:T.bus?2.9:undefined};c.parts.push(p);addProp(p);if(t.props)t.props.push(p)}}
 function carBurn(c){const at=(c.mesh||c.tile.carMesh).geometry.attributes.color,v0=c.mesh?0:c.v0;for(let i=v0*3;i<(v0+c.vn)*3;i++)at.array[i]*=.05;at.needsUpdate=true}
 const CCOL=[[1,1,1],[.012,.016,.02],[.02,.02,.022],[.75,.74,.68],[.32,.02,.02],[.3,.31,.33],null,[.9,.9,.87]],LIVC={taxi:[.05,.2,.6],pol:[.03,.12,.42],amb:[.85,.32,.03],del:[1,1,1]};let WHG=null;
 function loadCars(cj){ // bodies arrive from the Blender step as packed vertices: position, normal, paint region, and how far each point moves in a front and a rear crash
@@ -806,7 +808,7 @@ function buildStatic(){
       for(let i=0,j=k-1;i<k;j=i++){const xi=p[i*2],zi=p[i*2+1],xj=p[j*2],zj=p[j*2+1];if((zi>Z)!==(zj>Z)&&X<(xj-xi)*(Z-zi)/(zj-zi)+xi)ins=!ins}
       if(ins&&spots.length<(TOUCH?700:2400)){spots.push([X,Z]);got++}}}
   const palms=spots.filter((s,i)=>i%3===0),leafy=spots.filter((s,i)=>i%3!==0),d=new THREE.Object3D(),col=new THREE.Color();
-  {const AL=W.names.indexOf('Alameda Principal');for(const s of roadSegs){if(s[4]!==AL)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]),ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L,w=Math.max(s[5],6);for(let dd=6;dd<L;dd+=15)for(const sd of[-1,1]){const x=s[0]+ux*dd-uz*sd*(w/2+1.6),z=s[1]+uz*dd+ux*sd*(w/2+1.6);if(!inBuilding(x,z))leafy.push([x,z,2.1])}}}
+  {const AL=W.names.indexOf('Alameda Principal');for(const s of roadSegs){if(s[4]!==AL)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]),ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L,w=Math.max(s[5],6);for(let dd=6;dd<L;dd+=15)for(const sd of[-1,1]){const x=s[0]+ux*dd-uz*sd*(w/2+1.6),z=s[1]+uz*dd+ux*sd*(w/2+1.6);if(!inBuilding(x,z)&&!nearStop(x,z,1.5))leafy.push([x,z,2.1])}}}
   {// Parque de Málaga: laid out on land won from the sea, a strip of dense subtropical planting between the Paseo del Parque carriageway and Paseo de los Curas — planes lining the road, tall fan palms, ficus, shrubs, lawns between the walks, fountains
     const PK=W.names.indexOf('Paseo del Parque'),PG={p:[],u:[]},near=[],step=TOUCH?9:6;
     for(const s of roadSegs)if(Math.min(s[0],s[2])<340&&Math.max(s[0],s[2])>-430&&Math.min(s[1],s[3])<210&&Math.max(s[1],s[3])>-160)near.push(s);
@@ -976,6 +978,191 @@ function portTile(t,statics,LT,freeAt){const L=PORT&&PORT.by.get(t.k);if(!L)retu
     else if(o.k==='bin'){statics(o.x,o.z,.3,.9);t.ix.push({k:'bin',x:o.x,z:o.z,done:false})}
     else if(o.k==='shop'){t.ix.push({k:'shop',x:o.x,z:o.z,nx:0,nz:0,shut:false,done:false,h:hash(o.x*3.3+o.z),word:o.food?'BAR':null,big:true});LT(o.x,o.z,9,[255,215,160],{a:.6})}
     else{statics(o.x,o.z,o.r,o.top||o.low||undefined);if(o.k==='statue')LT(o.x+1,o.z+1,6,[255,225,185],{a:.55})}}}
+/* ================= city buses: real stops, and a few buses driving the real lines =================
+   transport.json has every EMT stop inside the map and the paths of lines 11, 14 and 34. A bus on its own follows its path and nothing else: it slows for
+   bends, stops at its stops and waits for whatever is in the way. When the infected come close it stops for good, everybody runs, and it is a car like any other. */
+let TR=null,BUST=-1,BUSG=null,STOPG=null;const BUSES=[],FLEE=[],BUSN=TOUCH?1:3,B_L=12,B_W=2.5,B_H=3,AX_F=3.3,AX_R=2.7,DOORS=[4.6,.5],RC=8;
+function transportData(d){TR=d;d.by=new Map();d.cell=new Map();
+  d.stops=d.stops.map(([n,code,x,z,yaw,sh,l],i)=>({i,n,code,x,z,yaw,sh,l,panes:null}));for(const s of d.stops){const k=tkey(s.x,s.z);let a=d.by.get(k);if(!a)d.by.set(k,a=[]);a.push(s)}
+  for(const r of d.runs){const p=r.p,S=r.S=[0];for(let i=2;i<p.length;i+=2)S.push(S[S.length-1]+Math.hypot(p[i]-p[i-2],p[i+1]-p[i-1]));r.len=S[S.length-1];
+    for(let i=0;i+3<p.length;i+=2){const L=Math.hypot(p[i+2]-p[i],p[i+3]-p[i+1]),n=Math.ceil(L/RC)||1,e=[p[i],p[i+1],p[i+2],p[i+3]],done=new Set();for(let j=0;j<=n;j++){const cx=Math.floor((e[0]+(e[2]-e[0])*j/n)/RC),cz=Math.floor((e[1]+(e[3]-e[1])*j/n)/RC);
+        for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const k=(cx+a+999)*4096+cz+b+999;if(done.has(k))continue;done.add(k);let c=d.cell.get(k);if(!c)d.cell.set(k,c=[]);c.push(e)}}}
+    // how fast each metre of the path may be taken: 1.5 m/s2 sideways in bends, and braking for them in time
+    const m=Math.ceil(r.len)+1,V=r.V=new Float32Array(m),A=[0,0],B=[0,0],C=[0,0];for(let s=0;s<m;s++){pathAt(r,s-5,A);pathAt(r,s,B);pathAt(r,s+5,C);const a=Math.atan2(B[0]-A[0],B[1]-A[1]),b=Math.atan2(C[0]-B[0],C[1]-B[1]),k=Math.abs(Math.atan2(Math.sin(b-a),Math.cos(b-a)))/5;V[s]=clamp(Math.sqrt(1.5/Math.max(k,1e-4)),2,9.5)}
+    for(let s=m-2;s>=0;s--)V[s]=Math.min(V[s],Math.sqrt(V[s+1]**2+2*1.1))}}
+function pathAt(r,s,o){s=clamp(s,0,r.len-.01);const S=r.S;let a=0,b=S.length-1;while(b-a>1){const m=(a+b)>>1;if(S[m]<=s)a=m;else b=m}const t=(s-S[a])/(S[b]-S[a]||1),p=r.p;o[0]=p[a*2]+(p[b*2]-p[a*2])*t;o[1]=p[a*2+1]+(p[b*2+1]-p[a*2+1])*t;return o}
+// is x,z within R of where a bus drives (R up to 8 m)
+function onRoute(x,z,R){const L=TR&&TR.cell.get((Math.floor(x/RC)+999)*4096+Math.floor(z/RC)+999);if(L)for(const e of L){const ex=e[2]-e[0],ez=e[3]-e[1],t=clamp(((x-e[0])*ex+(z-e[1])*ez)/(ex*ex+ez*ez||1),0,1),dx=x-e[0]-ex*t,dz=z-e[1]-ez*t;if(dx*dx+dz*dz<R*R)return true}return false}
+// where buses drive, people walk on the pavement: moves the point e out of the bus lanes, to the side that x,z is on
+function offRoad(e,x,z){if(!onRoute(e.x,e.z,2.6))return e;let b=null,bd=1e9;for(const s of TR.cell.get((Math.floor(e.x/RC)+999)*4096+Math.floor(e.z/RC)+999)){const ex=s[2]-s[0],ez=s[3]-s[1],l=ex*ex+ez*ez||1,t=clamp(((e.x-s[0])*ex+(e.z-s[1])*ez)/l,0,1),d=(e.x-s[0]-ex*t)**2+(e.z-s[1]-ez*t)**2;if(d<bd){bd=d;b=s}}
+  let nx=-(b[3]-b[1]),nz=b[2]-b[0];const l=Math.hypot(nx,nz)||1;nx/=l;nz/=l;if((x-b[0])*nx+(z-b[1])*nz<0){nx=-nx;nz=-nz}for(const k of[1,-1])for(let d=.6;d<13;d+=.6){const X=e.x+nx*d*k,Z=e.z+nz*d*k;if(onRoute(X,Z,2.8))continue;if(inBuilding(X,Z))break;e.x=X;e.z=Z;return e}return e}
+function nearStop(x,z,R){if(!TR)return false;const s0=TR.by;for(const k of new Set([tkey(x-R,z-R),tkey(x+R,z-R),tkey(x-R,z+R),tkey(x+R,z+R)]))for(const s of s0.get(k)||[])if((s.x-x)**2+(s.z-z)**2<(R+(s.sh?1.6:0))**2)return true;return false}
+const emtLogo=new Image();emtLogo.src='logos/emt.svg';
+function drawLogo(x,X,Y,w,white){const go=()=>{const h=w*411/629;if(!white){x.drawImage(emtLogo,X,Y,w,h);return}const c=document.createElement('canvas');c.width=Math.ceil(w);c.height=Math.ceil(h);const q=c.getContext('2d');q.drawImage(emtLogo,0,0,w,h);q.globalCompositeOperation='source-in';q.fillStyle='#fff';q.fillRect(0,0,w,h);x.drawImage(c,X,Y)};if(emtLogo.complete&&emtLogo.naturalWidth)go()}
+function quadUV(o,c,tx,ty,tz,ux,uy,uz,w,h,r,W,H,l){const u0=r[0]/W,u1=(r[0]+r[2])/W,v1=1-r[1]/H,v0=1-(r[1]+r[3])/H;for(const [a,b] of[[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){o.p.push(c[0]+tx*a*w/2+ux*b*h/2,c[1]+ty*a*w/2+uy*b*h/2,c[2]+tz*a*w/2+uz*b*h/2);o.u.push(a<0?u0:u1,b<0?v0:v1);o.c.push(l,l,l)}}
+const uvGeo=o=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(o.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(o.u,2));g.setAttribute('color',new THREE.Float32BufferAttribute(o.c,3));return g};
+function buildBus(){if(!TR)return;
+  const F=[],wh=[.8,.81,.79],bl=[.05,.33,.68],dk=[.012,.014,.016],gr=[.13,.135,.14],seat=[.03,.09,.28],yl=[.75,.55,.04],W=B_W/2,box=(x,y,z,sx,sy,sz,c,rx=0)=>F.push([UBOX,TM(x,y,z,0,sx,sy,sz,rx),c]),cyl=(x,y,z,r,h,c)=>F.push([new THREE.CylinderGeometry(r,r,h,8),TM(x,y,z),c]);
+  const side=(sx,z0,z1,c)=>box(sx*(W-.03),.68,(z0+z1)/2,.06,.74,z1-z0,c),arch=[[AX_F-.62,AX_F+.62],[-AX_R-.62,-AX_R+.62]];
+  // flanks: white with blue panels; the doors are on the right, which is -x
+  for(const s of[-1,1]){const R=s<0;side(s,-5.8,arch[1][0],wh);if(R){side(s,arch[1][1],-.25,bl);side(s,1.25,arch[0][0],bl);side(s,arch[0][1],3.94,wh);side(s,5.26,5.8,wh)}else{side(s,arch[1][1],arch[0][0],bl);side(s,arch[0][1],5.8,wh)}
+    for(const a of arch){box(s*(W-.03),1.02,(a[0]+a[1])/2,.06,.06,1.24,wh);box(s*(W-.35),.66,(a[0]+a[1])/2,.5,.7,1.24,dk)}
+    for(const z of R?[-5.75,-4.2,-2.7,-1.3,-.3,1.3,2.6,3.9,5.3,5.72]:[-5.75,-4.2,-2.7,-1.2,.3,1.8,3.3,4.6,5.72])box(s*(W-.03),1.75,z,.06,1.42,.09,dk);
+    box(s*(W-.03),2.6,0,.06,.34,11.6,dk);box(s*(W-.03),2.84,0,.06,.16,11.6,wh);box(s*(W-.02),2.84,.3,.07,.17,5,bl);
+    for(const z of[-5.82,5.82])cyl(s*(W-.16),z<0?1.6:.68,z,.16,z<0?2.5:.74,wh);cyl(s*(W-.13),1.95,5.84,.1,1.9,dk);
+    box(s*(W+.16),2.2,6.02,.1,.42,.2,dk);box(s*(W+.02),2.52,6,.3,.05,.06,dk);   // mirrors
+    for(let z=-4.9;z<2.6;z+=.85){if(R&&z>-.6&&z<1.5)continue;if(Math.abs(z+AX_R)<.5)continue;for(const x of[.5,.95]){box(s*x,.78,z,.42,.08,.42,seat);box(s*x,1.12,z-.2,.42,.62,.06,seat)}box(s*.72,.55,z,.08,.4,.08,gr)}
+    for(const z of[-3.6,-.5,1.5,3.2])cyl(s*.3,1.5,z,.018,2.3,yl)}
+  box(0,.33,0,B_W-.14,.06,11.6,gr);box(0,2.9,0,B_W-.06,.08,11.7,wh);box(0,2.95,.3,B_W-.5,.06,11,wh);box(0,3.08,.9,1.9,.24,4.2,wh);box(0,3.02,-3.6,1.6,.14,1.6,[.5,.51,.5]);
+  box(0,.68,5.93,B_W-.34,.74,.1,wh);box(0,.38,5.97,B_W-.4,.16,.08,gr);box(0,1.08,5.94,B_W-.24,.08,.1,dk);box(0,2.62,5.92,B_W-.2,.42,.08,dk);box(0,2.86,5.9,B_W-.3,.1,.14,wh);   // front
+  box(0,.9,-5.95,B_W-.3,1.2,.08,wh);box(0,1.05,-5.99,1.5,.55,.04,gr);box(0,2.66,-5.95,B_W-.3,.5,.08,wh);for(const s of[-1,1])box(s*.95,2,-5.95,.4,1,.08,wh);   // back
+  box(.72,.85,4.9,.5,.1,.5,seat);box(.72,1.3,4.66,.5,.85,.08,seat);box(.3,1,5.45,1.7,.34,.5,dk);F.push([new THREE.TorusGeometry(.23,.02,6,16),TM(.72,1.3,5.25,0,1,1,1,-1),dk]);box(0,1.1,4.15,.04,1.1,.9,gr);
+  const M=mergeGeo(F),n=M.pos.length/3,dF=new Float32Array(n*3),dR=new Float32Array(n*3);for(let i=0;i<n;i++){const x=M.pos[i*3],y=M.pos[i*3+1],z=M.pos[i*3+2],j=(hash(Math.round(x*9)+Math.round(y*7)*3.1)-.5);if(z>4.9){const k=(z-4.9)/1.1;dF[i*3+2]=-k*(.4+.25*j)*(y<1.6?1:.45);dF[i*3+1]=k*j*.1}if(z<-5){const k=(-5-z)/1;dR[i*3+2]=k*(.4+.25*j)}}
+  const wx=W-.16;BUST=CARS.length;CARS.push({name:'bus',bus:true,L:B_L,W:B_W,belt:1.05,roof:B_H,r:.48,share:0,liv:'bus',pos:Array.from(M.pos),nor:Array.from(M.nor),col:Array.from(M.col),tint:new Uint8Array(n),dF,dR,bn:n,wp:[[wx,AX_F],[-wx,AX_F],[wx,-AX_R],[-wx,-AX_R]],fixed:[.8,.8,.8]});
+  // glass, lights, the people inside and the doors are meshes of their own, shared by every bus
+  const G=[],gl=[.02,.035,.04],g=(x,y,z,sx,sy,sz,rx=0)=>G.push([UBOX,TM(x,y,z,0,sx,sy,sz,rx),gl]);for(const s of[-1,1])if(s>0)g(s*(W-.02),1.75,0,.02,1.38,11.5);else{g(s*(W-.02),1.75,-3,.02,1.38,5.5);g(s*(W-.02),1.75,2.6,.02,1.38,2.7);g(s*(W-.02),1.75,5.5,.02,1.38,.5)}
+  g(0,1.77,5.95,B_W-.3,1.34,.02,-.03);g(0,2,-5.95,1.5,.9,.02);
+  const E={pos:[],nor:[],col:[]},e=(x,y,z,a,b,c,k)=>obox(E,x,y,z,1,0,0,1,a,c,b,k);for(const s of[-1,1]){e(s*.5,2.84,-.2,.07,.015,5.2,[2.2,2.3,2.2]);e(s*.95,.72,5.99,.15,.1,.02,[7,6.6,5.6]);e(s*1.08,.95,-5.99,.07,.16,.02,[2.2,.06,.04]);e(s*.7,2.9,5.98,.05,.02,.02,[1.1,.5,.06])}
+  const Rd=[],rc=[[.5,.1,.08],[.1,.2,.35],[.6,.55,.45],[.05,.05,.06],[.2,.35,.2],[.45,.3,.12]],who=(x,z,c,y=0)=>{Rd.push([UBOX,TM(x,1.12+y,z-.02,0,.4,.56,.24),c],[GEO.sph,TM(x,1.55+y,z,0,1.25,1.5,1.35),[.42,.27,.19]],[GEO.sph,TM(x,1.6+y,z-.03,0,1.3,1.35,1.3),[.04,.03,.02]],[UBOX,TM(x,.86+y,z+.2,0,.34,.14,.44),[.05,.06,.1]])};
+  who(.72,4.9,[.08,.12,.3],.08);[[.5,-4.05],[-.95,-4.9],[.95,-1.5],[-.5,-1.5],[.5,.2],[-.95,1.95],[.95,1.9],[.5,1.05],[-.5,-4.05]].forEach(([x,z],i)=>who(x,z,rc[i%6]));
+  const door=(open)=>{const P=[],D=(z,sx,a)=>{for(const k of[-1,1]){const M0=open?TM(-W-.18,1.5,z+k*.62,Math.PI/2*k*.9,.05,2.3,.62):TM(-W+.03,1.5,z+k*.33,0,.05,2.3,.62);P.push([UBOX,M0,dk]);const q=M0.clone().multiply(TM(0,.02,0,0,1.3,.8,.74));P.push([UBOX,q,[.05,.075,.085]])}};for(const z of DOORS)D(z);return toGeo(mergeGeo(P))};
+  // what is written on it: the destinations in amber dots, the logo, the number on the back
+  const c=document.createElement('canvas'),CW=c.width=1024,CH=c.height=384,x=c.getContext('2d'),T={};let k=0;
+  const write=()=>{x.clearRect(0,0,CW,CH);k=0;for(const r of TR.runs)for(const [,to] of r.to){const id=r.n+'|'+to,X=(k%3)*336,Y=Math.floor(k/3)*72;k++;T[id]=[X,Y,328,64];x.fillStyle='#050505';x.fillRect(X,Y,328,64);x.fillStyle='#ffa52a';x.textBaseline='middle';x.textAlign='left';x.font='bold 54px Arial,sans-serif';x.fillText(r.n,X+6,Y+35);
+        const t=to.toUpperCase().replace(/\s+/g,' ').replace(/ \(.*/,'');x.font='bold 34px Arial,sans-serif';x.fillText(t,X+78,Y+35,244);x.fillStyle='#050505';for(let i=0;i<328;i+=4)x.fillRect(X+i,Y,1,64);for(let j=0;j<64;j+=4)x.fillRect(X,Y+j,328,1)}
+    drawLogo(x,4,224,220);x.fillStyle='#b3241c';x.font='bold 60px Arial,sans-serif';x.fillText('573',240,262);x.fillStyle='#22306f';x.font='bold 46px Arial,sans-serif';x.fillText('EMT Málaga',400,262)};write();
+  const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=8;emtLogo.addEventListener('load',()=>{write();tx.needsUpdate=true});
+  const sg={};for(const id in T){const o={p:[],u:[],c:[]},r=T[id],LG=[4,224,220,144],q=(c0,t,w,h,R,l)=>quadUV(o,c0,t[0],0,t[1],0,1,0,w,h,R,CW,CH,l);
+    q([0,2.62,5.97],[1,0],1.95,.38,r,2.4);q([-W-.005,2.6,2.9],[0,1],1.2,.24,r,2.2);q([0,2.66,-6],[-1,0],.5,.36,[r[0],r[1],76,64],2.2);
+    q([-.05,.76,5.99],[1,0],.42,.28,LG,.5);q([-.62,.56,5.99],[1,0],.26,.13,[236,232,116,60],.5);q([-W-.006,.7,-4.6],[0,1],.72,.48,LG,.5);q([W+.006,.7,-4.6],[0,-1],.72,.48,LG,.5);q([W+.006,.7,4.9],[0,-1],1.2,.28,[396,232,290,60],.5);q([.9,1.45,-6],[-1,0],.3,.15,[236,232,116,60],.5);sg[id]=uvGeo(o)}
+  BUSG={glass:toGeo(mergeGeo(G)),glow:toGeo(E),riders:toGeo(mergeGeo(Rd)),shut:door(false),open:door(true),sg,
+    gm:new THREE.MeshStandardMaterial({vertexColors:true,roughness:.05,metalness:.35,transparent:true,opacity:.62,depthWrite:false}),sgm:new THREE.MeshStandardMaterial({vertexColors:true,roughness:.06,metalness:.1,transparent:true,opacity:.34,depthWrite:false}),lm:new THREE.MeshBasicMaterial({vertexColors:true}),sm:new THREE.MeshBasicMaterial({map:tx,vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide})};
+  const warm=mkBus(TR.runs[0],0).c.mesh;warm.position.set(P.x,-60,P.z);warm.visible=false;scene.add(warm);BUSG.warm=warm;buildStops()}
+function mkBus(r,s){const T=CARS[BUST],g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(T.pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(T.nor,3));g.setAttribute('color',new THREE.Float32BufferAttribute(T.col,3));
+  const m=new THREE.Mesh(g,carMat);m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;m.userData.own=true;const add=(G,M)=>{const q=new THREE.Mesh(G,M);m.add(q);return q},c={kind:'car',bus:true,x:0,z:0,a:0,hp:500,type:BUST,v0:0,vn:T.bn,dead:false,off:false,burn:0,parts:[],tile:null,v:0,st:0,df:0,dr:0,mesh:m,glass:30,pax:[]};
+  c.wh=T.wp.map(([x,z])=>{const w=add(WHG,carMat);w.rotation.order='YXZ';w.scale.set(.45,T.r,T.r);w.position.set(x,T.r,z);return w});
+  c.shut=add(BUSG.shut,carMat);c.open=add(BUSG.open,carMat);c.open.visible=false;c.riders=add(BUSG.riders,carMat);c.sign=add(BUSG.sg[r.n+'|'+r.to[0][1]],BUSG.sm);c.lit=add(BUSG.glow,BUSG.lm);c.win=add(BUSG.glass,BUSG.gm);c.win.renderOrder=2;
+  c.L=[{x:0,z:0,r:26,c:[255,244,215],dir:0,half:.42,a:.95,stamp:-1},{x:0,z:0,r:9,c:[225,235,225],a:.4,stamp:-1}];
+  const B={r,s,c,v:0,next:0,wait:0,n:3+rnd(9)|0,door:0,ob:99,blk:0,ot:rnd(5)|0,hk:0,quit:0,to:0};c.run=B;while(B.next<r.s.length&&r.s[B.next][0]-1.3<s)B.next++;
+  for(let i=0;i<7;i++){const p={x:0,z:0,r:1.28,own:c,gone:false,hit:1.2,hh:2.9,tile:null};c.parts.push(p)}return B}
+const _pf=[0,0],_pr=[0,0],_pn=[0,0];
+// Going round something that will not move: between a and b metres the bus keeps 3.1 m further left, easing out and back over 10 m
+const PASS=3.1,latAt=(p,s)=>{if(!p)return 0;const f=t=>{t=clamp(t/10,0,1);return t*t*(3-2*t)};return PASS*f(s-p.a)*(1-f(s-p.b))};
+function pathB(r,p,s,o){const l=latAt(p,s);pathAt(r,s-.7,_pn);const x=_pn[0],z=_pn[1];pathAt(r,s+.7,_pn);const ux=_pn[0]-x,uz=_pn[1]-z,n=Math.hypot(ux,uz)||1;pathAt(r,s,o);if(l){o[0]+=uz/n*l;o[1]-=ux/n*l}return o}
+function tryPass(B){const r=B.r,w=B.what.own,f=B.s+B_L/2-AX_F,o=[0,0];if(B.ob<9.5)return;let last=f+B.ob;const parts=[];for(let s=last;s<Math.min(r.len,last+40);s+=1.5){pathAt(r,s,o);for(const p of w.parts)if(!p.gone&&(p.x-o[0])**2+(p.z-o[1])**2<(1.5+p.r)**2)last=s}
+  const p={a:B.s,b:last+9.5};if(p.b+12>r.len){B.noPass=w;return}
+  for(const C of BUSES)if(C!==B&&Math.cos(C.c.a-B.c.a)<0&&Math.hypot(C.c.x-w.x,C.c.z-w.z)<75)return;   // somebody is coming the other way: wait
+  for(let s=p.a+2;s<p.b+10;s+=1.5){pathB(r,p,s,o);if(inBuilding(o[0],o[1])){B.noPass=w;return}const c0=Math.floor((o[0]-2+OX)/CS),c1=Math.floor((o[0]+2+OX)/CS),r0=Math.floor((o[1]-2+OZ)/CS),r1=Math.floor((o[1]+2+OZ)/CS);
+    for(let a=r0;a<=r1;a++)for(let b=c0;b<=c1;b++){const L=pgrid[a*GW+b];if(L)for(const q of L)if(!q.gone&&!(q.top<.5)&&(q.x-o[0])**2+(q.z-o[1])**2<(1.2+q.r)**2){B.noPass=w;return}}}
+  B.pass=p;while(B.next<r.s.length&&r.s[B.next][0]-1.3<p.b+10)B.next++}
+function busPose(B){const c=B.c,r=B.r;pathB(r,B.pass,B.s,_pf);pathB(r,B.pass,B.s-AX_F-AX_R,_pr);let a=Math.atan2(_pf[0]-_pr[0],_pf[1]-_pr[1]);if(B.s<AX_F+AX_R){pathAt(r,B.s+2,_pr);a=Math.atan2(_pr[0]-_pf[0],_pr[1]-_pf[1])}
+  const da=Math.atan2(Math.sin(a-c.a),Math.cos(a-c.a));c.a=a;const sa=Math.sin(a),ca=Math.cos(a);c.x=_pf[0]-sa*AX_F;c.z=_pf[1]-ca*AX_F;c.v=B.v;busParts(c);
+  pathB(r,B.pass,B.s+2,_pr);const w=Math.atan2(_pr[0]-_pf[0],_pr[1]-_pf[1])-a;c.st=mix(c.st,clamp(Math.atan2(Math.sin(w),Math.cos(w)),-.6,.6),.2);return da}
+function busParts(c){const sa=Math.sin(c.a),ca=Math.cos(c.a);c.parts.forEach((p,i)=>{const k=(i-3)*1.56;p.x=c.x+sa*k;p.z=c.z+ca*k})}
+function busDraw(c,dt){const m=c.mesh;m.position.set(c.x,0,c.z);m.rotation.y=c.a;for(let i=0;i<4;i++){c.wh[i].rotation.x+=c.v*dt/CARS[BUST].r;if(i<2)c.wh[i].rotation.y=c.st}}
+function busDoors(c,open){if(c.open.visible===open)return;c.open.visible=open;c.shut.visible=!open;from(c.x,c.z).door()}
+const busDoor=(c,i,o)=>{const sa=Math.sin(c.a),ca=Math.cos(c.a),x=-(B_W/2+o);return[c.x+ca*x+sa*DOORS[i],c.z-sa*x+ca*DOORS[i]]};
+// pushes somebody out of a bus that drives by itself
+function outOfBus(e,r){for(const B of BUSES){const c=B.c,dx=e.x-c.x,dz=e.z-c.z;if(dx*dx+dz*dz>64)continue;const sa=Math.sin(c.a),ca=Math.cos(c.a),lz=dx*sa+dz*ca,lx=dx*ca-dz*sa,px=B_W/2+r-Math.abs(lx),pz=B_L/2+r-Math.abs(lz);if(px<=0||pz<=0)continue;
+    if(px<pz){const k=lx<0?-px:px;e.x+=ca*k;e.z-=sa*k}else{const k=lz<0?-pz:pz;e.x+=sa*k;e.z+=ca*k}}}
+function addBus(r,s){const B=mkBus(r,s);busPose(B);for(const p of B.c.parts)props.push(p);B.c.mesh.visible=false;scene.add(B.c.mesh);BUSES.push(B);return B}
+function dropBus(B,keep){const i=BUSES.indexOf(B);if(i>=0)BUSES.splice(i,1);B.c.run=null;const ps=new Set(B.c.parts);for(let j=props.length-1;j>=0;j--)if(ps.has(props[j]))props.splice(j,1);B.c.parts=[];if(!keep){scene.remove(B.c.mesh);B.c.mesh.geometry.dispose()}}
+function clearBuses(){for(const B of BUSES.slice())dropBus(B);FLEE.length=0;if(P.car&&P.car.mesh){scene.remove(P.car.mesh);P.car.mesh.geometry.dispose()}}
+// a new bus starts somewhere you cannot see
+function spawnBus(min){let best=null,bs=-1;for(let i=0;i<24;i++){const r=TR.runs[rnd(TR.runs.length)|0],s=rnd(r.len-60);pathAt(r,s,_pf);const d=Math.hypot(_pf[0]-P.x,_pf[1]-P.z);if(d<min||d>900)continue;let o=999;for(const B of BUSES)o=Math.min(o,Math.hypot(B.c.x-_pf[0],B.c.z-_pf[1]));if(o<120)continue;
+    let no=false;const inWay=c=>{for(let q=s;q<Math.min(r.len,s+400)&&!no;q+=5){pathAt(r,q,_pr);if((_pr[0]-c.x)**2+(_pr[1]-c.z)**2<30)no=true}};leftBus(inWay);polCars.forEach(inWay);if(no)continue;
+    let h=0;for(const z of zombies)if(!z.dead&&(z.x-_pf[0])**2+(z.z-_pf[1])**2<1600)h++;const q=Math.min(o,500)-d*.6-h*20+(BUSES.some(B=>B.r.n===r.n)?0:150);if(q>bs||!best){bs=q;best=[r,s]}}
+  return best?addBus(...best):null}
+let busT=0;
+// buses left behind are towed away once nobody can see them, unless you have driven them; until then no new bus is sent down the same road
+const leftBus=f=>{for(const t of tiles.values())if(t.state==='ready'&&t.cars)for(let i=t.cars.length-1;i>=0;i--)if(t.cars[i].bus)f(t.cars[i],t,i)};
+function tow(){while(!waveOn&&polCars.length&&Math.hypot(polCars[0].x-P.x,polCars[0].z-P.z)>scene.fog.far+10)clearPolice(polCars.length-1);   // so is a police roadblock that nobody needs any more
+  leftBus((c,t,i)=>{if(c===P.car||c.looted||Math.hypot(c.x-P.x,c.z-P.z)<scene.fog.far+10)return;t.cars.splice(i,1);for(const p of c.parts)p.gone=true;t.dyn=t.dyn.filter(L=>L.car!==c);t.group.remove(c.mesh);c.mesh.geometry.dispose()})}
+// The end of the line for this bus: it stops, the doors open, and everybody on board runs
+function abandon(B){const c=B.c,t=tileOf(c.x,c.z);const n=B.n;dropBus(B,true);if(!t||t.state!=='ready'){scene.remove(c.mesh);c.mesh.geometry.dispose();return}
+  c.v=0;c.tile=t;t.cars.push(c);t.group.add(c.mesh);c.mesh.visible=true;busDraw(c,0);if(!c.dead)carProps(c,t);busDoors(c,true);c.riders.visible=false;for(const L of c.L)t.dyn.push(Object.assign({dyn:'on',car:c,ph:0},L,{stamp:-1}));FLEE.push({c,n:n+1,t:.3,i:0});evt(c.x,c.z,22,.4,'scream')}
+function updFlee(dt){for(let i=FLEE.length-1;i>=0;i--){const F=FLEE[i];F.t-=dt;if(F.t>0||(F.c===P.car&&Math.abs(F.c.v)>1))continue;F.t=.28;if(F.n--<=0||!F.c.tile||F.c.tile.state!=='ready'){FLEE.splice(i,1);continue}if(people.length>=PMAX+200)continue;
+    const d=F.i===0?0:F.i%2,[x,z]=busDoor(F.c,d,.6);F.i++;const n=nearestNode(x,z,false);if(n<0)continue;const q=spawnPerson(x,z,n,null,true);let b=null,bd=1e9;for(const o of zombies)if(!o.dead){const e=(o.x-x)**2+(o.z-z)**2;if(e<bd){bd=e;b=o}}q.bag=false;scare(q,b?b.x:P.x,b?b.z:P.z,Math.sqrt(bd))}}
+// how far the road ahead of a bus is free, and what is in the way
+function busAhead(B){const c=B.c,r=B.r,D=Math.min(34,B.v*B.v/4+16),s0=B.s+B_L/2-AX_F,pts=[],o=[0,0];for(let d=.8;d<D;d+=1.4){pathB(r,B.pass,s0+d,o);pts.push([o[0],o[1],d])}let bd=99,bw=null;const R=D+3,fx=c.x+Math.sin(c.a)*6,fz=c.z+Math.cos(c.a)*6;
+  const t=(x,z,rad,w)=>{if(Math.abs(x-fx)>R||Math.abs(z-fz)>R)return;const m=(1.42+rad)**2;for(const q of pts){if(q[2]>=bd)return;if((q[0]-x)**2+(q[1]-z)**2<m){bd=q[2];bw=w;return}}};
+  if(!P.car)t(P.x,P.z,.4,P);else for(const k of[-.35,0,.35]){const L=CARS[P.car.type].L*k;t(P.car.x+Math.sin(P.car.a)*L,P.car.z+Math.cos(P.car.a)*L,1,P)}
+  for(const q of people)if(q.state!=='dead'&&!(q.cl>0)&&q.state!=='bus')t(q.x,q.z,.3,q);for(const a of flowA)t(a.x,a.z,.25,a);
+  for(const C of BUSES){if(C===B)continue;const same=Math.cos(C.c.a-c.a);if((same<-.5&&!B.pass)||(same<.6&&BUSES.indexOf(C)>BUSES.indexOf(B)))continue;for(const p of C.c.parts)t(p.x,p.z,1.1,C)}
+  const seen=new Set();for(const q of pts){const c0=Math.floor((q[0]-2+OX)/CS),c1=Math.floor((q[0]+2+OX)/CS),r0=Math.floor((q[1]-2+OZ)/CS),r1=Math.floor((q[1]+2+OZ)/CS);for(let a=r0;a<=r1;a++)for(let b=c0;b<=c1;b++){const k=a*GW+b;if(seen.has(k))continue;seen.add(k);const L=pgrid[k];if(L)for(const p of L)if(!p.gone&&!(p.top<.5)&&p.own!==c)t(p.x,p.z,p.r-.25,p)}}
+  B.ob=bd;B.what=bw}
+function updBuses(dt){if(!TR||!BUSG)return;updFlee(dt);busT-=dt;if(busT<=0){busT=2.5;tow();if(BUSES.length<BUSN&&!waveOn)spawnBus(scene.fog.far+30)}
+  for(let i=BUSES.length-1;i>=0;i--){const B=BUSES[i],c=B.c,r=B.r,d=Math.hypot(c.x-P.x,c.z-P.z),seen=d<scene.fog.far+25;c.mesh.visible=seen;
+    if(c.dead){abandon(B);continue}
+    if(d>950||(B.s>=r.len-2&&d>scene.fog.far+10)){dropBus(B);continue}
+    const sim=d<230;if(sim&&++B.ot%5===0){busAhead(B);
+      if(!B.quit){let h=0;for(const z of zombies){if(z.dead)continue;const e=(z.x-c.x)**2+(z.z-c.z)**2;if(e<150||(e<(z.grp?1600:700)&&(z.alert>0||z.grp||z.prey))){h=1;break}}if(h||c.hp<480)B.quit=1}}
+    if(!sim)B.ob=99;if(B.pass&&B.s>B.pass.b+10)B.pass=null;
+    const w0=B.ob<30&&B.what&&B.what.own&&B.what.own.kind==='car'&&B.what.own!==P.car&&!(Math.abs(B.what.own.v)>.1)&&B.what.own!==B.noPass&&!B.pass?B.what.own:null;if(w0&&sim&&B.v<.3&&!B.quit)tryPass(B);   // a dead vehicle in the lane: round it
+    let vt=r.V[Math.min(r.V.length-1,Math.floor(B.s))],acc=1.25;
+    const st=r.s[B.next],ds=st?st[0]-1.3-B.s:99;
+    if(B.quit)vt=0;
+    else{if(st)vt=Math.min(vt,Math.sqrt(2*1.15*Math.max(0,ds)));vt=Math.min(vt,B.creep>0&&(!B.what||B.what.state||B.what.g)?.8:Math.sqrt(2*2.6*Math.max(0,B.ob-(w0?10:2.2))),B.pass?4:99,Math.sqrt(2*1.2*Math.max(0,r.len-1-B.s)))}
+    if(w0&&!B.pass&&B.ob<9.6&&B.s>20&&B.wait<=0&&!B.quit)vt=-1.3;
+    if(B.wait>0){vt=0;B.wait-=dt;if(sim)board(B,dt);if(B.wait<=0){if(B.leave&&B.leave.n>0&&B.hold-->0)B.wait=.5;else{busDoors(c,false);B.next++}}}
+    else if(st&&ds<.35&&B.v<.25&&!B.quit){B.wait=sim?rnd(7,11):6;B.hold=12;B.door=0;B.dt=.8;B.off=Math.min(B.n,rnd(4)|0);if(seen)busDoors(c,true);B.leave={n:0};callBoard(B,TR.stops[st[1]])}
+    B.v=vt<B.v?Math.max(vt,B.v-(B.quit?5:3.2)*dt):Math.min(vt,B.v+acc*dt);if(vt>=0&&B.v<.02&&vt<.05)B.v=0;B.s+=B.v*dt;
+    for(let k=r.to.length-1;k>0;k--)if(B.s>r.to[k][0]&&B.to<k){B.to=k;c.sign.geometry=BUSG.sg[r.n+'|'+r.to[k][1]]}
+    busPose(B);if(B.creep>0)B.creep-=dt;if(seen&&B.v>0){for(const q of people)if(q.state!=='dead'&&(q.x-c.x)**2+(q.z-c.z)**2<70)outOfBus(q,.45);for(const a of flowA)if((a.x-c.x)**2+(a.z-c.z)**2<60){const e={x:a.x,z:a.z};outOfBus(e,.4);a.px+=(e.x-a.x)*.5;a.pz+=(e.z-a.z)*.5}}if(seen)busDraw(c,dt);if(B.quit&&B.v===0){abandon(B);continue}
+    // something is in the way: the horn, then whoever it is gets a hint to step aside, and after half a minute everybody gets off
+    if(B.v<.3&&B.ob<4&&B.wait<=0&&!B.quit){B.blk+=dt;const w=B.what;if(B.blk>1.5&&(B.hk-=dt)<=0){B.hk=rnd(3,5);if(d<90){const v=.16/(1+d/14);tone(330,330,.45,v,'sawtooth');tone(415,415,.45,v,'sawtooth')}}
+      if(B.blk>5&&w&&(w.state||w.g)){B.creep=5;B.blk=3}   // too many people crossing: it edges forward at walking pace and they make way
+      if(B.blk>1.2&&w&&w.state&&w!==P){const lx=(w.x-c.x)*Math.cos(c.a)-(w.z-c.z)*Math.sin(c.a),sd=lx>0?3.4:-3.4;const k=1.3*dt*Math.sign(sd);if(w.state==='calm'||w.state==='look'||w.state==='chat'){w.chat=null;w.so=null;w.wait=.5;go(w,w.x+Math.cos(c.a)*sd,w.z-Math.sin(c.a)*sd,1.9,dt,4)}else{w.x+=Math.cos(c.a)*k;w.z-=Math.sin(c.a)*k}}
+      if(w&&w.own&&KIND[w.own.kind]&&B.blk>.6)damageProp(w.own,999);else if(B.blk>30)B.quit=1}else B.blk=Math.max(0,B.blk-dt*2)}
+  // the nearest one is heard
+  let bn=null,bd=70;for(const B of BUSES){const d=Math.hypot(B.c.x-P.x,B.c.z-P.z);if(d<bd){bd=d;bn=B}}if(SND.engine&&SND.engine.length){SND.bus=SND.engine;loop('bus',bn?.11*(1-bd/70)**1.6:0,bn?.34+bn.v*.03:.34,bn?420+900*(1-bd/70):400)}}
+// people at the stop walk to the front door; the ones getting off come out of the middle one
+function callBoard(B,s){const L=[];for(const q of people)if(q.bst===s.i&&q.state==='calm'&&!q.chat&&(q.x-s.x)**2+(q.z-s.z)**2<100)L.push(q);let m=Math.min(L.length,14-B.n);const [x,z]=busDoor(B.c,0,.5);for(const q of L){if(m--<=0)break;q.so={x,z,fx:B.c.x,fz:B.c.z,T:-1,to:9,dur:9,bus:B};q.wait=0;q.phone=0;B.leave.n++}}
+function board(B,dt){const c=B.c,[x,z]=busDoor(c,0,.5);let n=0;for(let i=people.length-1;i>=0;i--){const q=people[i];if(!q.so||q.so.bus!==B)continue;if(q.state!=='calm'){q.so=null;continue}if((q.x-x)**2+(q.z-z)**2<1.3){B.n++;rmPerson(i)}else n++}B.leave.n=n;
+  if(B.off>0&&(B.dt-=dt)<=0){B.dt=.9;B.off--;const [a,b]=busDoor(c,1,.6),nn=nearestNode(a,b,false);if(nn>=0&&people.length<PMAX+100){const q=spawnPerson(a,b,nn,null,true);q.yaw=c.a-Math.PI/2;q.wait=0;B.n--}}}
+/* ---------- driving one yourself ---------- */
+const busNear=c=>{const sa=Math.sin(c.a),ca=Math.cos(c.a),k=clamp((P.x-c.x)*sa+(P.z-c.z)*ca,-5,5);return[c.x+sa*k,c.z+ca*k]};
+// parked cars in front of a bus are shoved aside
+function moveProp(p,x,z){const at=f=>{const c0=Math.floor((p.x-p.r+OX)/CS),c1=Math.floor((p.x+p.r+OX)/CS),r0=Math.floor((p.z-p.r+OZ)/CS),r1=Math.floor((p.z+p.r+OZ)/CS);for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)f(r*GW+c)};at(k=>{const a=pgrid[k],i=a?a.indexOf(p):-1;if(i>=0)a.splice(i,1)});p.x=x;p.z=z;at(k=>{(pgrid[k]||(pgrid[k]=[])).push(p)})}
+function shoveCars(c){const sp=Math.abs(c.v);if(sp<1)return;const sa=Math.sin(c.a),ca=Math.cos(c.a);for(const t of tiles.values()){if(t.state!=='ready'||!t.cars||tileDist(t)>12)continue;for(const o of t.cars){if(o===c||o.bus||(o.x-c.x)**2+(o.z-c.z)**2>110)continue;const T=CARS[o.type],oa=Math.sin(o.a),oc=Math.cos(o.a),h=T.L/2-T.W/2*.9;let mx=0,mz=0,tq=0;
+      for(const k of[-h,0,h]){const x=o.x+oa*k,z=o.z+oc*k,dx=x-c.x,dz=z-c.z,lz=dx*sa+dz*ca,lx=dx*ca-dz*sa,r=T.W/2+.4,pz=B_L/2+r-Math.abs(lz),px=B_W/2+r-Math.abs(lx);if(px<=0||pz<=0)continue;let ux,uz;if(px<pz&&Math.abs(lz)<B_L/2-.3){const s=lx<0?-px:px;ux=ca*s;uz=-sa*s}else{const s=(lz<0?-pz:pz),g=Math.min(.12,Math.abs(s)*.4)*(lx<0?-1:1);ux=sa*s+ca*g;uz=ca*s-sa*g}mx+=ux;mz+=uz;tq+=(uz*-oa+ux*oc)*k}
+      const m=Math.hypot(mx,mz);if(m<1e-3)continue;carDetach(o);o.x+=mx;o.z+=mz;o.a+=clamp(tq*.12,-.05,.05);for(const k of[-h,0,h]){const e={x:o.x+Math.sin(o.a)*k,z:o.z+Math.cos(o.a)*k},ex=e.x,ez=e.z;wallsOnly(e,T.W/2);o.x+=(e.x-ex)*.7;o.z+=(e.z-ez)*.7}
+      if(!o.parts.length)carProps(o,t);o.parts.forEach((p,i)=>{const k=i?h:-h;moveProp(p,o.x+Math.sin(o.a)*k,o.z+Math.cos(o.a)*k)});o.mesh.position.set(o.x,0,o.z);o.mesh.rotation.y=o.a;c.v*=1-Math.min(.06,m*.12);
+      if(!(o.bt>frameN)){o.bt=frameN+25;if(sp>4){o.df=Math.min(1,o.df+sp*.05);carDeform(o);c.hp-=sp*.5;c.df=Math.min(1,c.df+.06);carDeform(c);shake=Math.max(shake,.14);evt(o.x,o.z,26,.6,'bang')}from(o.x,o.z).sheet()}}}}
+function wallsOnly(e,r){const c0=Math.floor((e.x-r+OX)/CS),c1=Math.floor((e.x+r+OX)/CS),r0=Math.floor((e.z-r+OZ)/CS),r1=Math.floor((e.z+r+OZ)/CS);for(let a=r0;a<=r1;a++)for(let b=c0;b<=c1;b++){const L=wgrid[a*GW+b];if(L)for(const j of L){const i=j*4,ex=SEG[i+2]-SEG[i],ez=SEG[i+3]-SEG[i+1],t=clamp(((e.x-SEG[i])*ex+(e.z-SEG[i+1])*ez)/(ex*ex+ez*ez||1),0,1),dx=e.x-SEG[i]-ex*t,dz=e.z-SEG[i+1]-ez*t,d=Math.hypot(dx,dz);if(d<r&&d>1e-4){e.x+=dx/d*(r-d);e.z+=dz/d*(r-d)}}}}
+// those who follow you get in when you stop beside them, up to eight
+function busCrew(c){const still=Math.abs(c.v)<1;c.pax=c.pax.filter(q=>!q.gone&&q.state==='bus');for(const q of c.pax){q.x=c.x;q.z=c.z}if(c.open.visible!==still)busDoors(c,still);if(!still||c.pax.length>=8)return;
+  for(const q of people){if(q.state!=='follow'||(q.x-c.x)**2+(q.z-c.z)**2>100)continue;const sa=Math.sin(c.a),ca=Math.cos(c.a),k=clamp((q.x-c.x)*sa+(q.z-c.z)*ca,-5,5);if((q.x-c.x-sa*k)**2+(q.z-c.z-ca*k)**2>12)continue;unseat(q);q.state='bus';q.moving=0;q.sp=0;c.pax.push(q);if(c.pax.length>=8)break}}
+function busOut(c){c.pax.forEach((q,i)=>{if(q.gone||q.state!=='bus')return;const [x,z]=busDoor(c,i%2,.7+(i>>1)*.5),e={x,z};collide(e,.3);q.x=e.x;q.z=e.z;q.state='follow';q.node=-1});c.pax.length=0}
+/* ---------- the stops ---------- */
+function buildStops(){const Z=TOUCH?.5:1,c=document.createElement('canvas'),CW=c.width=2048*Z,CH=c.height=2048*Z,x=c.getContext('2d'),W=2048,S=TR.stops,cell=i=>[(i%33)*62+1,Math.floor(i/33)*342+1,58,338],name=i=>[(i%5)*409+1,1030+Math.floor(i/5)*36,405,34],post=[4,1754,180,288];x.scale(Z,Z);
+  const write=()=>{x.fillStyle='#13296b';x.fillRect(0,0,W,W);x.textBaseline='middle';
+    for(const s of S){const [X,Y,w,h]=cell(s.i);x.fillStyle='#1b3b93';x.fillRect(X,Y,w,h);x.textAlign='center';x.fillStyle='#fff';x.font='bold 25px Arial,sans-serif';x.fillText('BUS',X+w/2,Y+18,w-6);drawLogo(x,X+12,Y+34,34,true);
+      const n=s.l.length,two=n>5,rh=two?Math.min(20,150/Math.ceil(n/2)):24;s.l.forEach((l,i)=>{const a=two?X+4+(i%2)*26:X+8,b=Y+62+(two?i>>1:i)*rh,bw=two?24:w-16;x.fillStyle='#f4f4f0';x.fillRect(a,b,bw,rh-2);x.fillStyle='#c8281e';x.font='bold '+(rh-3)+'px Arial,sans-serif';x.fillText(l,a+bw/2,b+rh/2,bw-2)});
+      x.fillStyle='#e9eef2';x.fillRect(X+6,Y+216,w-12,82);x.fillStyle='#5a6a80';for(let k=0;k<12;k++)x.fillRect(X+10,Y+221+k*6,w-20-(k*7%13),2);x.fillStyle='#fff';x.font='13px Arial,sans-serif';x.fillText(s.code,X+w/2,Y+318);
+      const q=name(s.i);x.fillStyle='#1b3b93';x.fillRect(...q);x.textAlign='left';x.fillStyle='#fff';x.font='bold 23px Arial,sans-serif';x.fillText(s.n,q[0]+10,q[1]+18,385)}
+    const [X,Y,w,h]=post;x.fillStyle='#eef0ec';x.fillRect(X,Y,w,h);x.fillStyle='#2a347c';x.fillRect(X,Y,w,44);x.fillStyle='#fff';x.fillRect(X+4,Y+4,54,36);drawLogo(x,X+6,Y+5,50);x.font='bold 17px Arial,sans-serif';x.textAlign='left';x.fillText('Málaga',X+68,Y+23);
+    const C=['#d52e25','#1f6fb5','#2c8f4a','#e39a1c','#7a3a8c'];TR.runs.forEach((r,i)=>{x.strokeStyle=C[i];x.lineWidth=3;x.beginPath();for(let k=0;k<r.p.length;k+=2){const a=X+90+r.p[k]*.068+(i%2)*2,b=Y+190+r.p[k+1]*.12+i;k?x.lineTo(a,b):x.moveTo(a,b)}x.stroke()});x.fillStyle='#333';for(let k=0;k<8;k++)x.fillRect(X+10+(k%2)*84,Y+60+(k>>1)*11,70,4)};write();
+  const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=8;emtLogo.addEventListener('load',()=>{write();tx.needsUpdate=true});
+  const o={p:[],u:[],c:[]},G=[];
+  for(const s of S){const X=[Math.cos(s.yaw),-Math.sin(s.yaw)],Zd=[Math.sin(s.yaw),Math.cos(s.yaw)],at=(a,y,b)=>[s.x+X[0]*a+Zd[0]*b,y,s.z+X[1]*a+Zd[1]*b],q=(a,y,b,T,w,h,R,l)=>quadUV(o,at(a,y,b),T[0],0,T[1],0,1,0,w,h,R,W,W,l),nz=[-Zd[0],-Zd[1]];
+    if(s.sh){for(const k of[-1,1]){q(1.93+k*.056,1.3,-.05,k>0?nz:Zd,1,1.6,post,.42);q(-1.93+k*.03,1.35,.52,k>0?nz:Zd,.3,1.75,cell(s.i),.5)}q(0,2.56,.795,X,2.9,.24,name(s.i),.6);q(0,2.56,.765,[-X[0],-X[1]],2.9,.24,name(s.i),.6);
+      s.pv=G.length;for(const a of[-1.25,0,1.25])G.push([UBOX,TM(...at(a,1.25,-.62),s.yaw,1.2,1.85,.02),[.03,.05,.055]])}
+    else for(const k of[-1,1])q(k*.076,1.42,0,k>0?nz:Zd,.4,2.34,cell(s.i),.5)}
+  const sm=new THREE.Mesh(uvGeo(o),new THREE.MeshBasicMaterial({map:tx,vertexColors:true}));scene.add(sm);STOPG={sm,gl:null};
+  if(G.length){const g=new THREE.Mesh(toGeo(mergeGeo(G)),BUSG.sgm);g.renderOrder=2;scene.add(g);STOPG.gl=g;STOPG.p0=g.geometry.attributes.position.array.slice()}}
+function stopTile(t,statics,LT,FP){for(const s of TR&&TR.by.get(t.k)||[]){const M=TM(s.x,0,s.z,s.yaw),B=(x,y,z,sx,sy,sz,c,rx=0)=>FP.push([UBOX,M.clone().multiply(TM(x,y,z,0,sx,sy,sz,rx)),c]),st=[.34,.35,.37],bl=[.02,.08,.36],at=(a,b)=>[s.x+Math.cos(s.yaw)*a+Math.sin(s.yaw)*b,s.z-Math.sin(s.yaw)*a+Math.cos(s.yaw)*b];
+    if(!s.sh){B(0,.14,0,.17,.28,.44,st);B(0,1.45,0,.14,2.4,.44,bl);B(0,2.68,0,.16,.06,.46,st);statics(s.x,s.z,.28);const l=at(.8,.3);LT(l[0],l[1],4,[150,180,255],{a:.35});s.panes=null;continue}
+    for(const x of[-1.93,1.93])FP.push([new THREE.CylinderGeometry(.055,.055,2.5,8),M.clone().multiply(TM(x,1.25,-.62)),st]);FP.push([new THREE.CylinderGeometry(.05,.05,3.9,8),M.clone().multiply(new THREE.Matrix4().makeRotationZ(Math.PI/2).setPosition(0,2.42,-.55)),st]);
+    B(0,2.52,.02,4.1,.04,1.5,[.12,.15,.17],-.06);for(const x of[-2,-1,0,1,2])B(x,2.48,.02,.05,.09,1.5,st,-.06);B(0,2.56,.78,4.1,.27,.03,bl);
+    B(1.93,1.3,-.05,.11,1.8,1.12,st);B(1.93,.2,-.05,.09,.42,.9,st);B(-1.93,1.35,.52,.055,1.86,.34,bl);B(-1.93,.22,.52,.05,.44,.06,st);
+    B(0,.62,-.56,3.8,.06,.06,st);for(let i=0;i<4;i++){B(-1.2+i*.6,.47,-.33,.5,.04,.36,st);B(-1.2+i*.6,.53,-.48,.04,.14,.16,st);const p=at(-1.2+i*.6,-.3);t.seats.push({x:p[0],z:p[1],yaw:s.yaw,by:null,bench:true})}
+    const e=at(1.93,-.05);statics(e[0],e[1],.45);const l=at(0,.1);LT(l[0],l[1],9,[215,228,255],{a:.6});
+    const pane={kind:'pane',s,hp:30,x:s.x,z:s.z,dead:false,parts:[]};s.panes=pane;for(const a of[-1.5,-.5,.5,1.5]){const p=at(a,-.62),q={x:p[0],z:p[1],r:.28,own:pane,gone:false,hit:.5,hh:2.2,tile:t};addProp(q);t.props.push(q);pane.parts.push(q)}paneShow(s,true)}}
+function paneShow(s,on){const g=STOPG&&STOPG.gl;if(!g)return;const a=g.geometry.attributes.position;for(let i=s.pv*36*3;i<(s.pv+3)*36*3;i++)a.array[i]=on?STOPG.p0[i]:i%3===1?-90:a.array[i];a.needsUpdate=true}
+function breakPane(o){o.dead=true;for(const p of o.parts)p.gone=true;paneShow(o.s,false);from(o.x,o.z).glass();const X=Math.cos(o.s.yaw),Z=-Math.sin(o.s.yaw);for(const a of[-1.2,0,1.2])burst(o.x+X*a,1.3,o.z+Z*a,10,6,2,2.5,.6);evt(o.x,o.z,18,.4,'bang');lure(o.x,o.z,26,8)}
+function stopPeople(t,k){for(const s of TR&&TR.by.get(t.k)||[]){const n=nearestNode(s.x,s.z,false);if(n<0)continue;const m=Math.round(rnd(1,s.l.length>6?5:3.4)*Math.min(1,k*1.2));for(let i=0;i<m&&people.length<PMAX;i++){const a=rnd(-2.6,2.6),b=s.sh?rnd(.0,.5):rnd(-.5,.3),x=s.x+Math.cos(s.yaw)*a+Math.sin(s.yaw)*b,z=s.z-Math.sin(s.yaw)*a+Math.cos(s.yaw)*b;if(inBuilding(x,z)||(x-P.x)**2+(z-P.z)**2<4)continue;
+      const q=spawnPerson(x,z,n,null,true);q.bst=s.i;q.wait=rnd(200,900);q.face=s.yaw+rnd(-.8,.8);q.noplan=true;q.bag=false;q.phone=Math.random()<.35?1:0}}}
 /* ================= tiles (streamed) ================= */
 const tiles=new Map();const props=[];let activeNodes=[];let tilesDirty=true;
 function addProp(p){props.push(p);const c0=Math.floor((p.x-p.r+OX)/CS),c1=Math.floor((p.x+p.r+OX)/CS),r0=Math.floor((p.z-p.r+OZ)/CS),r1=Math.floor((p.z+p.r+OZ)/CS);
@@ -1022,7 +1209,7 @@ function unloadTile(t){
   for(let i=props.length-1;i>=0;i--)if(props[i].gone&&props[i].tile===t)props.splice(i,1);
   const x0=-HX+t.i*TS,z0=-HZ+t.j*TS,inT=e=>e.x>=x0&&e.x<x0+TS&&e.z>=z0&&e.z<z0+TS;
   for(let i=zombies.length-1;i>=0;i--){const z=zombies[i];if(inT(z)&&(z.dead||z.alert<=0)){zombies[i]=zombies[zombies.length-1];zombies.pop()}}
-  for(let i=people.length-1;i>=0;i--){const q=people[i];if(q.state!=='follow'&&inT(q))rmPerson(i)}
+  for(let i=people.length-1;i>=0;i--){const q=people[i];if(q.state!=='follow'&&q.state!=='bus'&&inT(q))rmPerson(i)}
 }
 const BALP=TOUCH?.22:.42;
 function* buildTile(t,data){   // a generator: each yield is a point where the work can pause until the next frame
@@ -1128,7 +1315,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   for(const s of segs){if(s[5]<5.5)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]);if(L<6)continue;const ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;
     for(let dd=3;dd<L-2&&cars.length<34;dd+=6.2)for(const side of[-1,1]){const h=hash(s[0]*1.3+s[1]*2.1+dd*side);if(h>.34)continue;
       const crash=h<.045,off=crash?rnd(-1,1):side*(s[5]/2-1.05),x=s[0]+ux*dd-uz*off,z=s[1]+uz*dd+ux*off;
-      if(Math.abs(x)>HX-5||Math.abs(z)>HZ-5||inBuilding(x,z))continue;cars.push([x,z,Math.atan2(ux,uz)+(side<0?Math.PI:0)+(crash?rnd(-1.2,1.2):rnd(-.04,.04)),h])}}
+      if(Math.abs(x)>HX-5||Math.abs(z)>HZ-5||inBuilding(x,z)||onRoute(x,z,3.6)||nearStop(x,z,3))continue;cars.push([x,z,Math.atan2(ux,uz)+(side<0?Math.PI:0)+(crash?rnd(-1.2,1.2):rnd(-.04,.04)),h])}}
   if(cars.length){const Pp=[],Nn=[],Cc=[];
     cars.forEach(([x,z,a,h],i)=>{const h2=hash(x*5.1+z*3.3),sp=pickCar(h,h2),T=CARS[sp.t],police=sp.t===15,amb=sp.t===16,sa=Math.sin(a),ca=Math.cos(a),v0=Pp.length/3,at=(lx,ly,lz)=>[x+ca*lx+sa*lz,ly,z-sa*lx+ca*lz];
       const df=h<.045?.85:0;for(let k=0;k<T.pos.length;k+=3){const lx=T.pos[k]+T.dF[k]*df,lz=T.pos[k+2]+T.dF[k+2]*df,nx=T.nor[k],nz=T.nor[k+2],tn=T.tint[k/3];Pp.push(x+ca*lx+sa*lz,T.pos[k+1]+T.dF[k+1]*df,z-sa*lx+ca*lz);Nn.push(ca*nx+sa*nz,T.nor[k+1],-sa*nx+ca*nz);Cc.push(tn?sp.c[0]:T.col[k],tn?sp.c[1]:T.col[k+1],tn?sp.c[2]:T.col[k+2])}
@@ -1141,13 +1328,13 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
     const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(Pp,3));cg.setAttribute('normal',new THREE.Float32BufferAttribute(Nn,3));cg.setAttribute('color',new THREE.Float32BufferAttribute(Cc,3));
     const cm=new THREE.Mesh(cg,carMat);cm.userData.own=true;cm.castShadow=cm.receiveShadow=true;g.add(cm);t.carMesh=cm}
   yield;const gas=[];
-  for(let q=0;q<nodes.length&&gas.length<10;q+=11){const n=nodes[(q*7+3)%nodes.length],e={x:NX[n]+(hash(n)-.5)*5,z:NZ[n]+(hash(n+9)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.4);if(inBuilding(e.x,e.z))continue;gas.push(e)}
+  for(let q=0;q<nodes.length&&gas.length<10;q+=11){const n=nodes[(q*7+3)%nodes.length],e={x:NX[n]+(hash(n)-.5)*5,z:NZ[n]+(hash(n+9)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.4);if(inBuilding(e.x,e.z)||onRoute(e.x,e.z,2.2))continue;gas.push(e)}
   for(const e of gas)tileItem(t,'gas',e.x,0,e.z,hash(e.x)*6);
   // street lamps on the nearest wall side, benches and bins, fire drums
   const bench=(x,z,ya)=>{for(const [gq,mm,c] of benchParts)FP.push([gq,TM(x,0,z,ya).multiply(mm),c]);statics(x,z,.6,.48);for(const o of[-.43,.43])t.seats.push({x:x+Math.cos(ya)*o,z:z-Math.sin(ya)*o,yaw:ya,by:null,bench:true})};
   const bin=(x,z)=>{const fa=FP.length;for(const [gq,mm,c] of binParts)FP.push([gq,TM(x,0,z).multiply(mm),c]);t.ix.push({k:'bin',x,z,done:false,mv:lift('bin',x,z,0,fa,statics(x,z,.3,.9))});
     const h=hash(x*2.7+z*1.9);if(h<.5)FP.push([GEO.sack,TM(x+.42,.17,z+.12,h*9,1,.62,1),[.03,.03,.035]]);if(h<.2)FP.push([GEO.sack,TM(x+.2,.15,z+.5,h*5,.85,.55,.9),[.05,.05,.04]])};
-  const freeAt=(x,z,R)=>{if(inBuilding(x,z))return false;const a=pgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(a)for(const p of a)if(!p.gone&&(p.x-x)**2+(p.z-z)**2<(R+p.r)**2)return false;return true};
+  const freeAt=(x,z,R)=>{if(inBuilding(x,z)||onRoute(x,z,1.5+R)||nearStop(x,z,.9+R))return false;const a=pgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(a)for(const p of a)if(!p.gone&&(p.x-x)**2+(p.z-z)**2<(R+p.r)**2)return false;return true};
   const pts=[];
   for(let q=0;q<nodes.length;q+=3){const i=nodes[q];let bd=9,bx=0,bz=0;
     for(let a=0;a<8;a++){const dx=Math.cos(a*Math.PI/4),dz=Math.sin(a*Math.PI/4),dd=rayWalls(NX[i],NZ[i],dx,dz,9);if(dd<bd){bd=dd;bx=dx;bz=dz}}
@@ -1203,7 +1390,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   // palms lining the avenues
   const pal=[];
   for(const s of segs){if(s[5]<8)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]),ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;
-    for(let dd=4;dd<L&&pal.length<60;dd+=13)for(const side of[-1,1]){const x=s[0]+ux*dd-uz*side*(s[5]/2+1.7),z=s[1]+uz*dd+ux*side*(s[5]/2+1.7);if(inBuilding(x,z)||Math.abs(x)>HX-3||Math.abs(z)>HZ-3)continue;pal.push([x,z,7+hash(x+z)*4])}}
+    for(let dd=4;dd<L&&pal.length<60;dd+=13)for(const side of[-1,1]){const x=s[0]+ux*dd-uz*side*(s[5]/2+1.7),z=s[1]+uz*dd+ux*side*(s[5]/2+1.7);if(inBuilding(x,z)||Math.abs(x)>HX-3||Math.abs(z)>HZ-3||onRoute(x,z,1.7)||nearStop(x,z,1.4))continue;pal.push([x,z,7+hash(x+z)*4])}}
   if(pal.length){const pt=new THREE.InstancedMesh(GEO.palmT,trunkMat,pal.length),pf=new THREE.InstancedMesh(GEO.frond,frondMat,pal.length);
     pal.forEach(([x,z,h],i)=>{d.position.set(x,h/2,z);d.scale.set(1,h,1);d.rotation.set(0,0,0);d.updateMatrix();pt.setMatrixAt(i,d.matrix);d.position.y=h;d.scale.set(1,1,1);d.rotation.y=h*3;d.updateMatrix();pf.setMatrixAt(i,d.matrix);statics(x,z,.25)});
     pt.castShadow=pf.castShadow=true;g.add(pt,pf)}
@@ -1211,7 +1398,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   if(nodes.length){const n=Math.min(TOUCH?110:340,nodes.length*4),pm=new THREE.InstancedMesh(GEO.paper,flatMatI,n);
     for(let i=0;i<n;i++){const nd=nodes[(i*13)%nodes.length];d.position.set(NX[nd]+(hash(i*1.1+nd)-.5)*9,.12+i*.0004,NZ[nd]+(hash(i*2.3+nd)-.5)*9);d.rotation.set(0,hash(i)*6,0);const s=.18+hash(i*5)*.3;d.scale.set(s,1,s*1.4);d.updateMatrix();pm.setMatrixAt(i,d.matrix);const v=.25+hash(i*9)*.5,fl=hash(i*4.7);if(fl<.1)pm.setColorAt(i,col.setRGB(.5,.08,.06));else if(fl<.17)pm.setColorAt(i,col.setRGB(.55,.42,.08));else if(fl<.22)pm.setColorAt(i,col.setRGB(.1,.2,.4));else pm.setColorAt(i,col.setRGB(v,v*.97,v*.9))}
     g.add(pm)}
-  portTile(t,statics,LT,freeAt);
+  portTile(t,statics,LT,freeAt);stopTile(t,statics,LT,FP);
   // boxes: deliveries left beside shop doors, and stacks on the quays and round the market
   for(const s of t.ix)if(s.k==='shop'&&!s.big){const q=hash(s.x*7.1+s.z*2.3);if(q>.3)continue;const sg=q<.15?1:-1,x=s.x-s.nx*.33-s.nz*1.25*sg,z=s.z-s.nz*.33+s.nx*1.25*sg;if(freeAt(x,z,.3))stack(x,z,Math.atan2(s.nx,s.nz),hash(s.x+s.z*3),1+Math.floor(q*9.9))}
   for(const n of nodes){const nm=nodeName[n]>=0?W.names[nodeName[n]]:'';if(!/Atarazanas|Muelle|Puerto/.test(nm)||hash(n*2.7)>.3)continue;const e={x:NX[n]+(hash(n*3.3)-.5)*5,z:NZ[n]+(hash(n*4.1)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.45);if(freeAt(e.x,e.z,.4))stack(e.x,e.z,hash(n)*6,hash(n*1.3),2+(hash(n*5.9)>.5?1:0))}
@@ -1242,10 +1429,11 @@ function populateTile(t,data){
   // the crowd: people fill the main streets, some stand talking, some walk in pairs, some sit
   const k=CROWD*(t.first?1:.4);
   for(const n of nodes){if(people.length>=PMAX)break;const w=nodeW[n];if(people.length>=PMAX*(w>=6?1:w>=3?.66:.45))continue;let c=w>=1?w*k:(Math.random()<.02*k?1:0);c=Math.floor(c)+(Math.random()<c%1?1:0);
-    for(let i=0;i<c&&people.length<PMAX;i++){const R=w>=5?7:4.5,e={x:NX[n]+rnd(-R,R),z:NZ[n]+rnd(-R,R)};if(inBuilding(e.x,e.z))continue;collide(e,.4);if(inBuilding(e.x,e.z))continue;const q=spawnPerson(e.x,e.z,n),r=Math.random();
+    for(let i=0;i<c&&people.length<PMAX;i++){const R=w>=5?7:4.5,e={x:NX[n]+rnd(-R,R),z:NZ[n]+rnd(-R,R)};if(inBuilding(e.x,e.z))continue;if(TR)offRoad(e,e.x,e.z);collide(e,.4);if(inBuilding(e.x,e.z))continue;const q=spawnPerson(e.x,e.z,n),r=Math.random();
       if(r<.13&&w>=1.5){const m=1+(rnd(3)|0);q.chat=[e.x,e.z];q.wait=rnd(12,70);q.x+=.7;for(let j=0;j<m&&people.length<PMAX;j++){const a=(j+1)/(m+1)*6.283,o=spawnPerson(e.x+Math.cos(a)*.7,e.z+Math.sin(a)*.7,n);o.chat=q.chat;o.wait=q.wait+rnd(-6,6);o.bag=false;i++}}
       else if(r<.3&&people.length<PMAX){const o=spawnPerson(e.x+.6,e.z,n);o.guard=q;o.pal=true;o.bag=false;o.phone=0;o.kind=q.kind==='obliv'?'norm':q.kind;q.wait=o.wait=0;i++}
       else if(r<.75)q.wait=0}}
+  stopPeople(t,k);
   let sat=0;for(const q of people)if(q.state==='sit')sat++;
   if(t.seats)for(const s of t.seats){if(people.length>=PMAX*.8||sat>PMAX*.3)break;if(s.by||Math.random()>(s.bench?.3:.62)*Math.min(1,k*1.3))continue;const n=nearestNode(s.x,s.z,false);if(n<0||(s.x-P.x)**2+(s.z-P.z)**2<9)continue;
     const q=spawnPerson(s.x,s.z,n,null,true,s.terr?'B':undefined);q.state='sit';q.pose=2;q.seat=s;s.by=q;q.yaw=s.yaw;q.sitT=s.terr?rnd(90,600):rnd(25,120);q.sv=s.terr?1+(rnd(3)|0):Math.random()<.35?3:0;q.bag=false;sat++;if(q.kind==='obliv'&&!q.sv)q.phone=1}
@@ -1657,7 +1845,7 @@ function surround(dt){AMB.t-=dt;if(AMB.t<=0){AMB.t=.4;let d=999;for(const a of W
     loop('crowd',Math.min(.2,Math.min(.1,calm*.0018)+bad*.011),bad>calm?1.08:.96,700+Math.min(2400,(calm+bad*3)*40))}
   AMB.wT-=dt;if(AMB.wT<=0){AMB.wT=rnd(1.6,3.2);if(AMB.sea<130)snd('wave',{v:.3*(1-AMB.sea/130)**1.5,r:[.75,1]})}
   AMB.gT-=dt;if(AMB.gT<=0){AMB.gT=rnd(7,22);if(AMB.sea<260){const a=rnd(6.283);snd('gull',{v:.22,x:P.x+Math.cos(a)*18,z:P.z+Math.sin(a)*18,far:16,r:[.9,1.05]})}}
-  const c=P.car;if(c&&SND.engine&&SND.engine.length){const s=Math.abs(c.v);loop('engine',.07+s*.0055,.5+s*.062+(input.my?.08:0),700+s*160)}else loop('engine',0)}
+  const c=P.car;if(c&&SND.engine&&SND.engine.length){const s=Math.abs(c.v);loop('engine',.07+s*.0055,(c.bus?.3:.5)+s*(c.bus?.04:.062)+(input.my?.08:0),700+s*160)}else loop('engine',0)}
 
 /* ================= game state ================= */
 const WEAP=[{n:'PISTOLA',dmg:42,rate:.24,mag:15,rel:1.1,hip:.03,ads:.004,pel:1,cost:1,snd:'pistol',auto:false,loud:70,kick:.014},
@@ -1861,7 +2049,7 @@ function react(q,d){unseat(q);q.pose=0;q.phone=0;q.node=-1;q.fear=rnd(7,14);q.se
 function scare(q,x,z,d){q.thX=x;q.thZ=z;react(q,d)}
 const turn=(q,vx,vz,k)=>{let dy=Math.atan2(vx,vz)-q.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));q.yaw+=dy*Math.min(1,k)};
 function tileOf(x,z){return tiles.get(Math.floor((x+HX)/TS)+'_'+Math.floor((z+HZ)/TS))}
-function walkTo(q,n){const px=NX[n]-q.x,pz=NZ[n]-q.z,l=Math.hypot(px,pz)||1,ln=q.lane*Math.min(1,.35+nodeW[n]*.2);let tx=NX[n]-pz/l*ln,tz=NZ[n]+px/l*ln;if(inBuilding(tx,tz)){tx=NX[n];tz=NZ[n]}q.node=n;q.tx=tx;q.tz=tz}   // keep to the right, like everybody else
+function walkTo(q,n){const px=NX[n]-q.x,pz=NZ[n]-q.z,l=Math.hypot(px,pz)||1,ln=q.lane*Math.min(1,.35+nodeW[n]*.2);let tx=NX[n]-pz/l*ln,tz=NZ[n]+px/l*ln;if(inBuilding(tx,tz)){tx=NX[n];tz=NZ[n]}if(TR&&onRoute(tx,tz,2.6)){const e=offRoad({x:tx,z:tz},q.x,q.z);tx=e.x;tz=e.z}q.node=n;q.tx=tx;q.tz=tz}   // keep to the right, like everybody else
 function trySit(q){const t=tileOf(q.x,q.z);if(!t||t.state!=='ready'||!t.seats)return false;let b=null,bd=150;for(const s of t.seats){if(s.by)continue;const e=(s.x-q.x)**2+(s.z-q.z)**2;if(e<bd){bd=e;b=s}}
   if(!b)return false;b.by=q;q.seat=b;q.state='sit';q.pose=0;q.sitT=rnd(15,70);q.wait=14;return true}
 // walk towards a point: ease up to speed, and steer round whoever is in the way (pass on the right, slow down behind someone slower)
@@ -1938,9 +2126,9 @@ function explode(x,z,R,dmg){
 }
 const zeroM=new THREE.Matrix4().makeScale(0,0,0),blackC=new THREE.Color(0x070707);
 function damageProp(o,d){
-  if(o.dead||o.gone)return;o.hp-=d;if(o.hp>0)return;
+  if(o.dead||o.gone)return;o.hp-=d;if(o.hp>0)return;if(o.kind==='pane'){breakPane(o);return}
   if(KIND[o.kind]){if(o===P.carry)P.carry=null;wakeAbove(o);rmLoose(o);if(o.kind==='gas')explode(o.x,o.z,7.5,300);else{burst(o.x,o.y+.25,o.z,12,3,1.6,1.6,.5);from(o.x,o.z)[o.kind==='bin'?'sheet':'crack']()}}
-  else{if(P.car===o)exitCar();o.dead=true;o.off=true;o.burn=9;carBurn(o);LM.dirty=true;explode(o.x,o.z,9,340)}
+  else{if(P.car===o)exitCar();o.dead=true;o.off=true;o.burn=9;if(o.bus)o.lit.visible=o.sign.visible=o.riders.visible=false;carBurn(o);LM.dirty=true;explode(o.x,o.z,9,340)}
 }
 /* ---------- things you can carry: one list for everything loose, drawn as one instanced mesh per kind ----------
    h height, r radius, hp, v throwing speed, slow walking with it, dmg to a body it hits, heavy knocks people over, lie: thrown, it ends up on its side and is this high */
@@ -2039,28 +2227,31 @@ function scanUse(){
     for(const m of t.mv)if(m.fall&&!m.gone)tryT(m,'lift',m.x,m.z,1.4,'Pick up the chair',0,.3);
     for(const o of t.ix)if(o.k==='bin'&&o.done&&!o.mv.gone)tryT(o.mv,'lift',o.x,o.z,1.5,'Pick up the bin');
     for(const p of t.poles)if(!p.busy)tryT(p,'pole',p.x,p.z,1.25,'Climb the '+(p.h>2?'lamp post':'traffic light'),0,-.1);
-    for(const c of t.cars)if(!c.dead)tryT(c,'car',c.x,c.z,CARS[c.type].L/2+.7,'Drive the '+CARS[c.type].name,.6,-.7)}
+    for(const c of t.cars)if(!c.dead){const b=c.bus?busNear(c):[c.x,c.z];tryT(c,'car',b[0],b[1],c.bus?2.7:CARS[c.type].L/2+.7,'Drive the '+CARS[c.type].name,.6,-.7)}}
+  for(const B of BUSES)if(B.v<1){const b=busNear(B.c);tryT(B.c,'car',b[0],b[1],2.7,'Drive the bus',.6,-.7)}   // one still on its line, standing at a stop
   for(const L of LOOSE)if(Math.abs(L.x-P.x)<2&&Math.abs(L.z-P.z)<2&&L.kind!=='glass')tryT(L,'take',L.x,L.z,1.5,'Pick up the '+KIND[L.kind].n,0,L.y*.5);
   for(const b of bags)tryT(b,'bag',b.x,b.z,1.5,'Pick up the shopping',0,.2);
   return best}
-function exitCar(){const c=P.car;if(!c)return;P.car=null;P.hid=false;c.v=0;const T=CARS[c.type],o=T.W/2+.85,e={x:c.x-Math.cos(c.a)*o,z:c.z+Math.sin(c.a)*o};
+function exitCar(){const c=P.car;if(!c)return;P.car=null;P.hid=false;c.v=0;if(c.bus){busOut(c);busDoors(c,true)}const T=CARS[c.type],o=T.W/2+.85,e={x:c.x-Math.cos(c.a)*o,z:c.z+Math.sin(c.a)*o};
   const nt=tileOf(c.x,c.z);if(nt&&nt.state==='ready'&&nt!==c.tile){const i=c.tile.cars?c.tile.cars.indexOf(c):-1;if(i>=0)c.tile.cars.splice(i,1);nt.cars.push(c);c.tile=nt}
   if(c.mesh&&c.tile.group)c.tile.group.add(c.mesh);
   if(!c.dead&&c.tile.state==='ready')carProps(c,c.tile);collide(e,.4);if(inBuilding(e.x,e.z)){e.x=c.x+Math.cos(c.a)*o;e.z=c.z-Math.sin(c.a)*o;collide(e,.4)}P.x=e.x;P.z=e.z;P.by=P.yaw}
 // Arcade driving: throttle and brake on forward/back, steering scaled by speed, three probes along the body against walls and street furniture.
 // Whatever is in front gets hit: the infected take damage with speed, people try to get out of the way, and the car pays for every impact.
-function drive(dt,ix,iy){const c=P.car,T=CARS[c.type];if(c.dead||!c.mesh)return;const hb=keys.Space?1:0,v0=c.v;
-  const acc=iy>0?(c.v>=0?7.5*(1-c.v/21):15):iy<0?(c.v>0?-16:-5*(1+c.v/7)):0;c.v+=acc*Math.abs(iy)*dt;c.v-=c.v*(.32+hb*2.8)*dt;if(Math.abs(c.v)<.05&&!iy)c.v=0;c.v=clamp(c.v,-7,21);
-  c.st+=(ix-c.st)*Math.min(1,dt*6);c.a-=c.st*clamp(c.v/5,-1,1)*(1.8-.05*Math.abs(c.v))*dt;
+function drive(dt,ix,iy){const c=P.car,T=CARS[c.type];if(c.dead||!c.mesh)return;const hb=keys.Space?1:0,v0=c.v,bus=!!c.bus;if(bus)busCrew(c);
+  const acc=bus?(iy>0?(c.v>=0?3.4*(1-c.v/15):8):iy<0?(c.v>0?-8:-2*(1+c.v/4)):0):iy>0?(c.v>=0?7.5*(1-c.v/21):15):iy<0?(c.v>0?-16:-5*(1+c.v/7)):0;c.v+=acc*Math.abs(iy)*dt;c.v-=c.v*(.32+hb*2.8)*dt;if(Math.abs(c.v)<.05&&!iy)c.v=0;c.v=clamp(c.v,-7,21);
+  c.st+=(ix-c.st)*Math.min(1,dt*(bus?3:6));if(bus){const a0=c.a;c.a-=c.st*clamp(c.v/6,-1,1)*(.95-.035*Math.abs(c.v))*dt;c.x+=(Math.sin(c.a)-Math.sin(a0))*AX_R;c.z+=(Math.cos(c.a)-Math.cos(a0))*AX_R;shoveCars(c)}   // a bus turns about its back axle
+  else c.a-=c.st*clamp(c.v/5,-1,1)*(1.8-.05*Math.abs(c.v))*dt;
   const sa=Math.sin(c.a),ca=Math.cos(c.a),o=T.L/2-T.W/2*.9,r=T.W/2+.05;c.x+=sa*c.v*dt;c.z+=ca*c.v*dt;let px=0,pz=0,tq=0;
-  for(const k of[-o,0,o]){const e={x:c.x+sa*k,z:c.z+ca*k},ex=e.x,ez=e.z;collide(e,r);const dx=e.x-ex,dz=e.z-ez;if(Math.abs(dx)+Math.abs(dz)>Math.abs(px)+Math.abs(pz)){px=dx;pz=dz}tq+=(dx*-ca+dz*sa)*k}
-  const pm=Math.hypot(px,pz);if(pm>1e-4){c.x+=px;c.z+=pz;c.a-=clamp(tq*.35,-.06,.06);const along=Math.abs((px*sa+pz*ca)/pm);c.v*=1-Math.min(.9,pm*(2+along*10));
+  for(const k of bus?[-4.7,-2.4,0,2.4,4.7]:[-o,0,o]){const e={x:c.x+sa*k,z:c.z+ca*k},ex=e.x,ez=e.z;collide(e,r);const dx=e.x-ex,dz=e.z-ez;if(Math.abs(dx)+Math.abs(dz)>Math.abs(px)+Math.abs(pz)){px=dx;pz=dz}tq+=(dx*-ca+dz*sa)*k}
+  const pm=Math.hypot(px,pz);if(pm>1e-4){c.x+=px;c.z+=pz;c.a-=clamp(tq*(bus?.03:.35),bus?-.02:-.06,bus?.02:.06);const along=Math.abs((px*sa+pz*ca)/pm);c.v*=1-Math.min(.9,pm*(2+along*10));
     if(pm>.04&&Math.abs(v0)>4&&along>.4){if(v0>0)c.df=Math.min(1,c.df+Math.abs(v0)/22);else c.dr=Math.min(1,c.dr+Math.abs(v0)/9);carDeform(c)}
+    if(Math.abs(v0)>3)for(const s of TR?TR.by.get(tkey(c.x,c.z))||[]:[])if(s.panes&&!s.panes.dead&&(s.x-c.x-sa*o*Math.sign(v0))**2+(s.z-c.z-ca*o*Math.sign(v0))**2<9)breakPane(s.panes);
     if(pm>.04&&Math.abs(v0)>6&&along>.4){c.hp-=Math.abs(v0)*1.6;if(!snd('sheet',{v:.8,r:[.6,.8]}))noise(.25,500,.5);shake=Math.max(shake,.25);burst(c.x+sa*o*Math.sign(v0),.7,c.z+ca*o*Math.sign(v0),10,1,4,3,.5);evt(c.x,c.z,30,.8,'bang')}}
   c.x=clamp(c.x,-HX+3,HX-3);c.z=clamp(c.z,-HZ+3,HZ-3);const sp=Math.abs(c.v),sg=Math.sign(c.v)||1,hw=T.W/2+.35,hl=T.L/2+.35;
   zC.near(c.x,c.z,1,z=>{if(z.dead)return;const dx=z.x-c.x,dz=z.z-c.z,lz=dx*sa+dz*ca,lx=dx*ca-dz*sa;if(Math.abs(lx)>hw||Math.abs(lz)>hl)return;
     if(sp>2.5){hurtZ(z,sp*17,sa*sg,ca*sg,sp*.7);c.v*=.94;c.hp-=1;if(sg>0)c.df=Math.min(1,c.df+.015);else c.dr=Math.min(1,c.dr+.02);carDeform(c);sfx.chop();shake=Math.max(shake,.06)}else{const s2=lx>0?1:-1;z.x+=ca*s2*.12;z.z-=sa*s2*.12}});
-  pG.near(c.x,c.z,3,q=>{if(q.state==='dead'||q.cl>0)return;const dx=q.x-c.x,dz=q.z-c.z,lz=dx*sa+dz*ca,lx=dx*ca-dz*sa;
+  pG.near(c.x,c.z,bus?5:3,q=>{if(q.state==='dead'||q.cl>0)return;const dx=q.x-c.x,dz=q.z-c.z,lz=dx*sa+dz*ca,lx=dx*ca-dz*sa;
     if(Math.abs(lx)<hw&&Math.abs(lz)<hl){if(sp>3){unseat(q);q.pose=0;q.hidden=false;q.phone=0;if(q.bag){q.bag=false;dropBag(q)}q.state='dead';q.t=1e9;q.noTurn=true;q.fall=0;q.dk=Math.random()<.6?'DB':'DS';q.yaw=Math.atan2(-sa*sg,-ca*sg);burst(q.x,1.1,q.z,8,0,2,3,.7);decal(q.x,q.z,.6,0x3a0404);evt(q.x,q.z,26,.7,'scream');sfx.chop();from(q.x,q.z).scream(1.2);P.rep--;civK++;c.v*=.95;c.hp-=.6}
       else{const s2=lx>0?1:-1;q.x+=ca*s2*.1;q.z-=sa*s2*.1}}
     else if(sp>1&&lz*sg>0&&lz*sg<5+sp*.9&&Math.abs(lx)<2.6&&(q.state==='calm'||q.state==='look'||q.state==='sit')){q.alarm=Math.max(q.alarm,q.state==='sit'?.4:.75);q.thX=c.x;q.thZ=c.z}});   // anyone in the way hurries out of it
@@ -2068,8 +2259,8 @@ function drive(dt,ix,iy){const c=P.car,T=CARS[c.type];if(c.dead||!c.mesh)return;
   if(c.hp<70&&Math.random()<.4)part(c.x+sa*o,T.belt,c.z+ca*o,rnd(-.3,.3),rnd(1,2.2),rnd(-.3,.3),rnd(.6,1.4),3);if(c.hp<=0){toast('The engine is on fire',1800);damageProp(c,1e3);return}
   if(sp>.6)P.hid=false;P.x=c.x;P.z=c.z;P.speed=sp;if(sp>1.5){let d=c.a-P.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));P.yaw+=d*Math.min(1,dt*2.4)}
   for(let i=0;i<4;i++){c.wh[i].rotation.x+=c.v*dt/T.r;if(i<2)c.wh[i].rotation.y=-c.st*.45}
-  c.mesh.position.set(c.x,0,c.z);c.mesh.rotation.set(clamp((v0-c.v)*.4,-.03,.03),c.a,clamp(c.st*c.v*.006,-.06,.06))}
-function carHit(){const c=P.car;c.glass=(c.glass===undefined?12:c.glass)-1;sfx.chop();shake=Math.max(shake,.12);if(c.glass===5)toast('The windows are breaking',1600);if(c.glass<=0){toast('They broke the windows',1800);exitCar()}}
+  c.mesh.position.set(c.x,0,c.z);c.mesh.rotation.set(clamp((v0-c.v)*(bus?.15:.4),-.03,.03),c.a,clamp(c.st*c.v*(bus?.003:.006),-.06,.06))}
+function carHit(){const c=P.car;c.glass=(c.glass===undefined?12:c.glass)-1;if(c.bus&&c.glass===0)c.win.visible=false;sfx.chop();shake=Math.max(shake,.12);if(c.glass===5)toast('The windows are breaking',1600);if(c.glass<=0){toast('They broke the windows',1800);exitCar()}}
 let hornT=0;
 function honk(){if(hornT>0)return;hornT=.9;sfx.horn();alertNear(P.x,P.z,95,30);if(P.hid){P.hid=false}}
 function lure(x,z,R,T){hear(x,z,R);for(const zb of zombies){if(zb.dead||zb.wave)continue;const e=(zb.x-x)**2+(zb.z-z)**2;if(e<R*R&&!(zb.see&&(zb.x-P.x)**2+(zb.z-P.z)**2<49)){zb.bt=T;zb.bx=x+rnd(-1.5,1.5);zb.bz=z+rnd(-1.5,1.5);zb.alert=0;zb.prey=null;zb.node=-1}}}
@@ -2109,8 +2300,8 @@ function useDone(T){const o=T.o,r=Math.random();
     case'up':if(P.sit){P.sit.by=null;P.x+=Math.sin(P.byaw)*.6;P.z+=Math.cos(P.byaw)*.6;P.sit=null}break;
     case'sit':if(o.by)break;P.sit=o;o.by=P;P.x=o.x;P.z=o.z;P.byaw=o.yaw;P.sitT=0;break;
     case'pole':if(o.busy)break;{const vx=o.x-P.x,vz=o.z-P.z,vl=Math.hypot(vx,vz)||1;o.busy=true;P.pole=o;P.cl=.02;P.byaw=Math.atan2(vx,vz);P.x=o.x-vx/vl*.3;P.z=o.z-vz/vl*.3}break;
-    case'car':{sfx.door();sfx.start();P.ox=P.x;P.oz=P.z;let seen=false;for(const z of zombies)if(!z.dead&&z.alert>0&&(z.x-P.x)**2+(z.z-P.z)**2<400&&(z.see||(z.x-P.x)**2+(z.z-P.z)**2<36)){seen=true;break}
-      carDetach(o);scene.add(o.mesh);for(const p of o.parts)p.gone=true;o.parts=[];o.off=true;P.car=o;P.x=o.x;P.z=o.z;P.hid=!seen;P.aimK=0;P.yaw=o.a;let msg=seen?'They saw you get in':'Hidden in the car';
+    case'car':{if(o.run){if(o.run.v>1.5)break;abandon(o.run);if(!o.tile)break}sfx.door();sfx.start();P.ox=P.x;P.oz=P.z;let seen=false;for(const z of zombies)if(!z.dead&&z.alert>0&&(z.x-P.x)**2+(z.z-P.z)**2<400&&(z.see||(z.x-P.x)**2+(z.z-P.z)**2<36)){seen=true;break}
+      carDetach(o);scene.add(o.mesh);for(const p of o.parts)p.gone=true;o.parts=[];o.off=true;P.car=o;P.x=o.x;P.z=o.z;P.hid=!seen&&!o.bus;P.aimK=0;P.yaw=o.a;let msg=o.bus?'Stop beside the people with you and they get in':seen?'They saw you get in':'Hidden in the car';
       if(!o.looted){o.looted=true;if(r<.22){P.ammo+=8;msg+=' · 8 rounds in the glovebox'}else if(r<.4){P.hp=Math.min(100,P.hp+15);msg+=' · first aid in the glovebox'}}toast(msg+(TIP.car?'':TOUCH?' · the stick drives, FIRE is the horn':' · W/S drive, A/D steer, Space brakes, click is the horn'),TIP.car?2200:4200);TIP.car=1}break;
     case'bin':o.done=true;if(r<.2)toast('Nothing',1200);else if(r<.36){P.bottles++;toast(TIP.bot?'A bottle':'Bottle: throw it and they follow the noise',TIP.bot?1200:3200);TIP.bot=1;sfx.pick()}else if(r<.48)heal(10,'Half a bocadillo, still wrapped');else if(r<.88){const n=3+(rnd(5)|0);P.ammo+=n;toast(n+' rounds',1500);sfx.pick()}else toast('Nothing',1200);break;
     case'stall':o.done=true;heal(15,'Roast chestnuts, still warm');break;
@@ -2149,7 +2340,7 @@ function castShot(H,ox,oy,oz,ux,uy,uz,max,from,skip,low,near){
   v=rayWalls(ox,oz,dx,dz,CB);if(v<CB){CB=v;H.kind='wall'}
   for(const p of near?NEAR.p:props){if(p.gone||!(p.own?!p.own.dead&&!p.own.gone:p.car))continue;const rx=p.x-ox,rz=p.z-oz;if(low&&rx*rx+rz*rz<low*low)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,p.car||p.hit>1?p.r:p.hit,p.y||0,p.hh||1.5);if(v>=0){CB=v;H.kind='prop';H.e=p}}
   for(const z of near?NEAR.z:zombies){if(z.dead||z===skip)continue;const rx=z.x-ox,rz=z.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(z,true);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='z';H.e=z;H.head=oy+sl*Math.min(v+BB.r*.6,Math.max(v,rx*dx+rz*dz))>BB.hd}}
-  for(const q of near?NEAR.q:people){if(q.state==='dead'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='q';H.e=q;H.head=false}}
+  for(const q of near?NEAR.q:people){if(q.state==='dead'||q.state==='bus'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='q';H.e=q;H.head=false}}
   for(const a of near?NEAR.a:flowA){const rx=a.x-ox,rz=a.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,.32,0,1.78);if(v>=0){CB=v;H.kind='f';H.e=a;H.head=false}}
   H.t=CB/hl;H.x=ox+dx*CB;H.y=Math.max(.03,oy+sl*CB);H.z=oz+dz*CB;return H}
 /* ---------- camera rig and aiming: the shot goes where the crosshair points ---------- */
@@ -2158,7 +2349,7 @@ let camD=3;
 function camPose(dt){
   const cp=Math.cos(P.pitch),sp=Math.sin(P.pitch),sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),rx=-cy*P.side,rz=sy*P.side;
   let sh=P.car?0:mix(.62,.46,P.aimK);const sw=rayWalls(P.x,P.z,rx,rz,sh+.35);if(sw<sh+.35)sh=Math.max(.05,sw-.35);
-  const px=P.x+rx*sh,pz=P.z+rz*sh,py=P.car?2.15:1.6+P.cl*.8+P.y*.75-P.crK*.55,want0=P.car?6.6:mix(innerWidth<innerHeight?3.4:3.0,1.5,P.aimK),hd=want0*cp;
+  const px=P.x+rx*sh,pz=P.z+rz*sh,py=P.car?(P.car.bus?4.9:2.15):1.6+P.cl*.8+P.y*.75-P.crK*.55,want0=P.car?(P.car.bus?11.5:6.6):mix(innerWidth<innerHeight?3.4:3.0,1.5,P.aimK),hd=want0*cp;
   const wd=rayWalls(px,pz,-sy,-cy,hd+.45),want=Math.max(.35,hd>1e-3?want0*Math.min(1,(wd-.4)/hd):want0);
   camD=want<camD?want:camD+(want-camD)*Math.min(1,dt*5);
   CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3,py-sp*camD);CAMS.d=camD;
@@ -2242,7 +2433,8 @@ function drawMini(){
   x.fillStyle='#111';x.fillRect(0,0,Wd,Wd);x.drawImage(mm,(P.x-R+HX+60)*MS,(P.z-R+HZ+60)*MS,R*2*MS,R*2*MS,0,0,Wd,Wd);
   const dot=(wx,wz,col,r)=>{const px=(wx-P.x+R)*k,pz=(wz-P.z+R)*k;if(px<0||pz<0||px>Wd||pz>Wd)return;x.fillStyle=col;x.fillRect(px-r,pz-r,r*2,r*2)};
   for(const p of pickups)dot(p.x,p.z,p.type==='ammo'?'#9fd36a':'#fff',2.5*ds);
-  for(const q of people)if(q.state!=='dead')dot(q.x,q.z,q.state==='follow'?'#5fd0ff':'#d8d2c0',(q.state==='follow'?2.6:1.3)*ds);
+  for(const B of BUSES)dot(B.c.x,B.c.z,'#36b4f0',4*ds);
+  for(const q of people)if(q.state!=='dead'&&q.state!=='bus')dot(q.x,q.z,q.state==='follow'?'#5fd0ff':'#d8d2c0',(q.state==='follow'?2.6:1.3)*ds);
   for(const z of zombies)if(!z.dead)dot(z.x,z.z,z.wave===wave&&waveOn?'#ffa018':z.alert>0?'#ff4a35':'#9a3a30',(z.type===3?3:z.wave===wave&&waveOn?2.1:1.6)*ds);
   if(drop){const dx=drop.x-P.x,dz=drop.z-P.z,d=Math.hypot(dx,dz),m=Math.min(d,R-6);dot(P.x+dx/(d||1)*m,P.z+dz/(d||1)*m,'#58ff7a',5)}
   if(waveOn)for(const G of HD.g){if(!G.c)continue;const dx=G.x-P.x,dz=G.z-P.z,d=Math.hypot(dx,dz),m=Math.min(d,R-8),px=(dx/(d||1)*m+R)*k,pz=(dz/(d||1)*m+R)*k,pu=(performance.now()/500)%1;   // the horde: a pulsing ring, pinned to the edge when off the map
@@ -2253,13 +2445,13 @@ function startNode(){let sx=0,sz=0,c=0;for(const s of roadSegs)if(s[4]===LARIOS)
   for(let n=0;n<NX.length;n++){if(nodeName[n]!==LARIOS||(NX[n]-NX[n0])**2+(NZ[n]-NZ[n0])**2>70*70)continue;let m=1e9;for(const s of roadSegs){if(s[4]===LARIOS||s[4]<0)continue;m=Math.min(m,(s[0]-NX[n])**2+(s[1]-NZ[n])**2,(s[2]-NX[n])**2+(s[3]-NZ[n])**2)}if(m>bs){bs=m;best=n}}   // mid-block, away from the side streets
   return best}
 function startYaw(n){let b=null,bz=1e9;for(const v of ADJ[n])if(nodeName[v]===LARIOS&&NZ[v]<bz){bz=NZ[v];b=v}return b===null?Math.PI:Math.atan2(NX[b]-NX[n],NZ[b]-NZ[n])}
-async function resetGame(saved){gridOK=false;
+async function resetGame(saved){gridOK=false;clearBuses();
   zombies=[];people=[];HD.g=[];HD.wait=0;for(const p of pickups)scene.remove(p.g);pickups=[];for(const t of tiles.values())if(t.state==='ready')unloadTile(t);clearLoose();for(const t of tiles.values())t.first=true;
   if(player)player.dieT=0;Object.assign(P,{by:Math.PI,turn:0,hp:100,st:100,w:0,unl:1,mags:[15,7,30],ammo:15,cd:0,rel:0,hurtT:0,yaw:Math.PI,pitch:0,aimK:0,rec:0,sit:null,cl:0,pole:null,car:null,hid:false,act:null,bottles:0,rep:0,y:0,vy:0,vl:null,cr:false,crK:0,airK:0});bags.length=0;evts.length=0;USE.tgt=USE.push=null;kills=0;civK=0;dryT=-99;clearPolice(0);initFlow();rescued=0;day=1;tday=.1;wave=0;waveT=34;waveOn=false;grace=saved&&saved.hp>0?0:26;
   const n=startNode();P.x=NX[n];P.z=NZ[n];P.yaw=P.by=startYaw(n);
   if(saved&&saved.hp>0){Object.assign(P,{hp:saved.hp,ammo:saved.ammo,unl:saved.unl,w:saved.w,mags:saved.mags,x:saved.x,z:saved.z,yaw:saved.yaw||0,by:saved.yaw||0});kills=saved.kills;day=saved.day;tday=saved.t;rescued=saved.rescued||0}
   {const k=Math.floor((P.x+HX)/TS)+'_'+Math.floor((P.z+HZ)/TS);let t=tiles.get(k);if(!t){t={i:+k.split('_')[0],j:+k.split('_')[1],k,state:'idle',first:true};tiles.set(k,t)}if(t.state==='idle'){t.state='loading';await loadTile(t)}}
-  await updateTiles();flow(P.x,P.z);camD=3;LM.cx=1e9;newDrop();
+  await updateTiles();flow(P.x,P.z);camD=3;LM.cx=1e9;if(TR)for(let i=0;i<BUSN;i++)spawnBus(i?120:60);newDrop();
 }
 
 /* ================= simulation ================= */
@@ -2468,7 +2660,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
   // only means that somebody who has just changed cell is found a frame late
   if(frameN&1||!gridOK){gridOK=true;gX0=P.x-GN*GC/2;gZ0=P.z-GN*GC/2;gHead.fill(-1);const gx0=gX0,gz0=gZ0;
   for(let i=0;i<zombies.length&&i<gNext.length;i++){const z=zombies[i];if(z.dead)continue;const cx=Math.floor((z.x-gx0)/GC),cz=Math.floor((z.z-gz0)/GC);if(cx<0||cz<0||cx>=GN||cz>=GN)continue;const k=cz*GN+cx;gNext[i]=gHead[k];gHead[k]=i}
-  zC.build(zombies,P.x,P.z,z=>!z.dead);pG.build(people,P.x,P.z,q=>q.state!=='dead')}
+  zC.build(zombies,P.x,P.z,z=>!z.dead);pG.build(people,P.x,P.z,q=>q.state!=='dead'&&q.state!=='bus')}
   const gx0=gX0,gz0=gZ0;
   let near=0,losBudget=24;
   for(let i=zombies.length-1;i>=0;i--){const z=zombies[i];
@@ -2523,7 +2715,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
   groanT-=dt;if(groanT<=0&&near>0){groanT=rnd(.6,2)/Math.min(4,1+near*.2);{let b=null;for(let i=0;i<40&&!b;i++){const z=zombies[rnd(zombies.length)|0];if(z&&!z.dead&&(z.x-P.x)**2+(z.z-P.z)**2<22*22)b=z}if(b)from(b.x,b.z).groan(Math.min(1.8,.5+near*.08))}}
   // ---- the crowd ----
   for(let i=evts.length-1;i>=0;i--){evts[i].t-=dt;if(evts[i].t<=0)evts.splice(i,1)}
-  let follow=0;const zNear=(x,z)=>{let c=0;zC.near(x,z,0,()=>{c++});return c};
+  updBuses(dt);let follow=0;const zNear=(x,z)=>{let c=0;zC.near(x,z,0,()=>{c++});return c};
   for(let i=people.length-1;i>=0;i--){const q=people[i];
     const fd=(q.x-P.x)**2+(q.z-P.z)**2>sf2;if(fd&&((i+frameN)&1))continue;const dt=fd?dt0*2:dt0;   // a long way off: stepped every other frame with a double time step; at that distance it cannot be told apart
     if(q.state==='dead'){q.fall=Math.min(1,q.fall+dt*(q.dk==='DB'?.85:1.25));q.t-=dt;
@@ -2533,6 +2725,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
       if(P.host!==q||P.car||P.cl>0||P.sit||state!=='play'||(q.heldT-=dt)<=0)freeHost(q,true);
       else{const sn=Math.sin(P.yaw),cs=Math.cos(P.yaw),mv=P.moving>.2;q.x=P.x+sn*.52;q.z=P.z+cs*.52;q.yaw=P.yaw+Math.sin(performance.now()/130+q.bagH*9)*.2;q.moving=mv?1:0;q.sp=mv?1.4:0;q.v=0;q.cyc=(q.cyc+dt*(mv?1.3:.6))%1;q.aim=0}
       continue}
+    if(q.state==='bus'){follow++;if(!P.car||!P.car.bus){q.state='follow';q.node=-1}continue}
     if(q.cop){copAI(q,dt);continue}
     if(q.vl){const v=q.vl;v.t+=dt;const k=Math.min(1,v.t/v.T),e=k*k*(3-2*k);q.x=mix(v.x0,v.x1,e);q.z=mix(v.z0,v.z1,e);q.vy=Math.sin(k*Math.PI)*v.h;q.yaw=Math.atan2(v.x1-v.x0,v.z1-v.z0);q.moving=1;q.sp=4.2;q.v=3;q.cyc=(q.cyc+dt*1.6)%1;if(k>=1){q.vl=null;q.vy=0;q.node=-1;q.stk=0}continue}   // over the bonnet
     if(q.ang>0){angryAI(q,dt);continue}
@@ -2541,6 +2734,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     const dx=P.x-q.x,dz=P.z-q.z,d2=dx*dx+dz*dz;q.moving=0;q.sp=0;if(d2<.5&&!P.car&&!q.pose){const d=Math.sqrt(d2)||.01,k=(.72-d)*.5;q.x-=dx/d*k;q.z-=dz/d*k}   // you shoulder through a crowd
     if(d2>175*175){if(q.state==='follow'&&d2>260*260)rmPerson(i);continue}
     const d=Math.sqrt(d2);q.seenT+=dt;
+    if(q.guard&&q.guard.state==='bus'&&P.car&&P.car.bus){q.state='bus';P.car.pax.push(q);continue}
     if(q.guard){const gq=q.guard; // a child stays glued to its adult; a couple walks side by side
       if(gq.gone)q.guard=null;
       else if(gq.state==='dead'){q.guard=null;q.pose=0;q.hidden=false;if(q.kid){q.kind='hide';q.state='calm';q.alarm=.9;q.wait=rnd(1.5,4);if(d<45)from(q.x,q.z).scream(1.2)}else{q.thX=gq.x;q.thZ=gq.z;react(q,d)}}
@@ -2600,7 +2794,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     if((p.x-P.x)**2+(p.z-P.z)**2<1.8){if(p.type==='ammo'){P.ammo+=6;toast('+6 rounds',900)}else{if(P.hp>=100)continue;P.hp=Math.min(100,P.hp+35);toast('+35 health',900)}
       sfx.pick();burst(p.x,.8,p.z,8,4,1.5,2.5,.6);scene.remove(p.g);pickups.splice(i,1)}}
   if(drop&&(drop.x-P.x)**2+(drop.z-P.z)**2<6){
-    let saved=0;for(let i=people.length-1;i>=0;i--)if(people[i].state==='follow'&&Math.hypot(people[i].x-P.x,people[i].z-P.z)<25){rmPerson(i);saved++}
+    let saved=0;for(let i=people.length-1;i>=0;i--)if((people[i].state==='follow'||people[i].state==='bus')&&Math.hypot(people[i].x-P.x,people[i].z-P.z)<25){rmPerson(i);saved++}
     rescued+=saved;P.ammo+=24+saved*8;P.hp=Math.min(100,P.hp+45);sfx.drop();burst(drop.x,1,drop.z,30,4,3,6,1);
     let msg='Supplies';if(saved)msg+=' · '+saved+(saved>1?' people':' person')+' evacuated';
     if(P.unl<WEAP.length){P.unl++;P.w=P.unl-1;msg+=' · '+WEAP[P.w].n}supply(msg);
@@ -2682,7 +2876,7 @@ function render(dt,time,rdt){
     put(o,z.x,z.z,z.yaw,z.s,row,z.dead&&z.gone<1.5?-(1.5-z.gone)*.3:0,z.c0,z.c1,z.c2,z.h1,z.h2,z.la,z.lf,1,down?0:z.roll,z.pr||0,bw,down?0:z.hit>0?-.45*z.hit/.3:z.mv?.07:0,hy);
     if(e2<1225)shadow(z.x,z.z,e2,z.s,down?(z.dk==='DF'?1:z.dk==='DB'?-.55:-1)*clamp(z.dead?z.fall:z.rise,.05,1):0,z.yaw)}
   let nb=0,np=0,ng=0;
-  for(let i=0;i<people.length;i++){const q=people[i],ex=q.x-cx,ez=q.z-cz,e2=ex*ex+ez*ez;if(e2<.4||e2>far2||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;
+  for(let i=0;i<people.length;i++){const q=people[i],ex=q.x-cx,ez=q.z-cz,e2=ex*ex+ez*ez;if(e2<.4||e2>far2||q.state==='bus'||(e2>64&&ex*cfx+ez*cfz<-.15*Math.sqrt(e2)))continue;pe2=e2;
     const dead=q.state==='dead',st=q.state;let c,row;
     if(dead){c=CLIP[q.dk];row=c.base+Math.min(.9999,q.fall)*c.n}
     else{const fg=q.aim>0&&!q.cop;c=q.cop?(q.sh>0?CLIP.CF:q.aim>0?CLIP.CA:CLIP.CG):fg?(q.at?CLIP[q.at.k]:CLIP.PG):q.cl>.05?CLIP.HL:q.pose===1?CLIP.HC:q.pose===2?CLIP[SITC[q.sv|0]]:q.sp>3.4?(q.hands&&st==='panic'?CLIP.HP:CLIP.HR):q.sp>1.9?CLIP.HJ:q.moving?(q.age===4?CLIP.HO:CLIP.HW):q.chat?CLIP.HT:q.phone===1?CLIP.HF:st==='look'&&q.alarm>.3?CLIP.HK:CLIP.HI;row=c.base+(c===CLIP.CF?1-q.sh/.26:fg&&q.at?q.at.t:q.cyc)*c.n*.9999}
@@ -2846,8 +3040,8 @@ const J=u=>fetch(u).then(r=>r.json());
 function boot(data){
   saved=data&&data.g||null;
   try{const b=JSON.parse(localStorage.getItem('malagaz2')||'{}');if(b.d)$('stats').textContent=`Best: night ${b.d} · ${b.k} kills · ${b.r||0} rescued`}catch(e){}
-  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po])=>{TREE=tj;PROPS=pr;
-    W=m;initWorld();if(po)portData(po);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildPort();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
+  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr])=>{TREE=tj;PROPS=pr;
+    W=m;initWorld();if(po)portData(po);if(tr)transportData(tr);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildPort();buildBus();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
     // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
     await SKYP;applyLevel(QMAX);try{if(POST)renderer.setRenderTarget(composer.renderTarget1);const pc=renderer.compileAsync(scene,cam);renderer.setRenderTarget(null);await pc}catch(e){renderer.setRenderTarget(null);console.error(e)}
@@ -2860,4 +3054,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
