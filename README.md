@@ -36,7 +36,7 @@ Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing
 
 ## Controls
 
-**Touch** — left thumb walks, drag the right side to look. AIM zooms and fires by itself on a target, FIRE shoots from the hip. Action prompts appear when there is something to use; tap the prompt itself.
+**Touch** — left thumb walks, drag the right side to look. AIM zooms and fires by itself on a target, FIRE shoots from the hip. What you can do with the thing or person in front of you appears in a half circle by the right thumb; tap the action.
 
 **Mouse and keyboard**
 
@@ -50,8 +50,10 @@ Picture quality adjusts itself to hold the frame rate: resolution, anti-aliasing
 | Left click | Fire |
 | Right click (hold) | Aim |
 | Wheel | Swap weapon |
-| E | Use, pick up, put down |
-| G | Shove, or throw what you hold or a bottle |
+| E | Use what you are facing: search, sit, climb, drive, ask, put down |
+| T | Take it: a box, a chair, a bin, somebody's shopping |
+| X | Hold somebody as a shield |
+| G | Shove, or throw what you hold or a bottle; the horn in a car |
 | F | Machete |
 | R | Reload |
 | V | Swap shoulder |
