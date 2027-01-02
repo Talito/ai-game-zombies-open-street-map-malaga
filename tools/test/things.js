@@ -10,9 +10,9 @@ window.thingTests=async()=>{
     Object.assign(P,{x:sx,z:sz,yaw:syaw,by:syaw,pitch:0,hp:100,st:100,tired:false,y:0,vy:0,vl:null,cr:false,crK:0,airK:0,car:null,sit:null,cl:0,host:null,act:null,hid:false,grab:0,rel:0,cd:0,mcd:0,aimK:0,bottles:0});step(T)};
   const go=s=>{for(let i=0;i<s/T;i++)step(T)};
   const mk=(k,d,y=0)=>{const [x,z]=at(d),L=MZ.mkLoose(k,x,y,z,syaw);MZ.settle(L);mine.push(L);return L};
-  const Z=(d,o)=>{const [x,z]=at(d),e={...keep.z[0],x,z,s:1,hp:500,type:0,sp:0,dead:false,rise:0,feed:0,alert:0,atk:9,act:0,kx:0,kz:0,hit:0,prey:null,wait:99,node:-1,at:null,wave:0,see:false,losT:9,bt:0,...o};zombies.push(e);return e};
+  const Z=(d,o)=>{const [x,z]=at(d),e={...keep.z[0],x,z,gy:undefined,dy:0,_x:undefined,s:1,hp:500,type:0,sp:0,dead:false,rise:0,feed:0,alert:0,atk:9,act:0,kx:0,kz:0,hit:0,prey:null,wait:99,node:-1,at:null,wave:0,see:false,losT:9,bt:0,...o};zombies.push(e);return e};
   const far=L=>Math.hypot(L.x-sx,L.z-sz);
-  for(const k of['gas','crate','fruit','card','chair','bin']){reset();const L=mk(k,1);const T0=MZ.scanUse();MZ.useKey();const got=P.carry===L;const m=P.mags[0];input.fire=true;step(T);const thrown=!P.carry;go(3.5);
+  for(const k of['gas','crate','fruit','card','chair','bin']){reset();const L=mk(k,1);const T0=MZ.scanUse();MZ.useKey();const got=P.carry===L;const m=P.mags[0];input.fire=true;step(T);const thrown=!P.carry;go(/gas|bin/.test(k)?7:3.5);
     ok(k+': picked up, thrown, lands 3-14 m away and comes to rest without firing the gun',got&&thrown&&P.mags[0]===m&&!L.gone&&!FLY.includes(L)&&far(L)>3&&far(L)<14&&L.y===0,{label:T0&&T0.label,got,thrown,gone:L.gone,fly:FLY.includes(L),d:far(L),y:L.y})}
   {reset();const L=mk('crate',1);MZ.take(L);MZ.fire&&input.my===0;MZ.melee();MZ.putDown();go(.6);ok('a crate put down stays where you put it',far(L)<1.3&&L.y===0&&L.prop&&!FLY.length,{d:far(L),y:L.y})
    const M=mk('crate',0);MZ.take(M);MZ.putDown();go(.6);ok('a second one goes on top',Math.abs(M.y-KIND.crate.h)<.02,M.y);MZ.take(M);MZ.putDown();go(.4);P.yaw=syaw;const s=MZ.scanUse();ok('the top one is offered first',s&&s.o===M,s&&s.o&&s.o.y);MZ.damageProp(L,999);go(.8);ok('with the bottom one broken, the top one falls to the street',L.gone&&M.y===0,M.y)}
