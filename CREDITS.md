@@ -13,6 +13,7 @@ The game's own code (`index.html`, `game.js`, the scripts in `tools/`) and the a
 | Café terrace locations (`tiles/`) | Ayuntamiento de Málaga open data, adapted by the Sol y Sombra project | CC BY-SA 4.0 |
 | Height of the ground (`height.bin`) | Terrain model MDT05, © Instituto Geográfico Nacional de España, smoothed and resampled with `tools/world/height.py` | CC BY 4.0 (scne.es) |
 | Bed, banks and bridges of the Guadalmedina (`river.json`) | Terrain model MDT05, © Instituto Geográfico Nacional de España; bridges and drains: © OpenStreetMap contributors; joined with `tools/world/river.py`. The six ramps are made up | CC BY 4.0 (scne.es); ODbL 1.0 |
+| Walls, towers, stairs and paths of the Castillo de Gibralfaro (`castles.json`) | © OpenStreetMap contributors, extracted with `tools/world/castles.py`; heights estimated from photographs, see [docs/reference/castles.md](docs/reference/castles.md) | ODbL 1.0 |
 | Building height estimates | Catastro-based profiles from the Sol y Sombra project, where available | CC BY-SA 4.0 |
 
 The crowd's mix of ages and origins follows the city's 2025 municipal register. The people themselves are invented.
@@ -32,6 +33,8 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 | What | Source | Terms |
 |---|---|---|
 | Asphalt (`models/tx_asph*.jpg`) | Poly Haven "asphalt_02" | CC0 |
+| Castle stone (`models/tx_rubble*.jpg`) | Poly Haven "kyrenia_castle_wall" | CC0 |
+| Brick (`models/tx_brick*.jpg`) | Poly Haven "medieval_red_brick" | CC0 |
 | Grass (`models/tx_grass*.jpg`) | Babylon.js asset library | CC BY 4.0 |
 | Sky (`models/sky-dusk.jpg`, `models/sky-dusk-hdr.png`) | Poly Haven "qwantani_sunset_puresky", converted with `tools/sky/build.mjs` | CC0 |
 | Paving, plaster, stone (`models/tx_ped*`, `tx_pav*`, `tx_plastern`, `tx_stone*`) | Baked from procedural Blender materials made for this game | Apache License 2.0, with the game |
