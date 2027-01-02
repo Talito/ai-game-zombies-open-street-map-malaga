@@ -1274,7 +1274,7 @@ function updRide(dt){if(!SCM)return;if(P.dn>0){P.dn+=dt;const k=Math.exp(-4*dt);
    Nobody can be on the hill and in the tunnel at the same spot, so the strip of hill above is fenced off. */
 function levelMesh(root,h){root.updateWorldMatrix(true,true);const v=new THREE.Vector3(),inv=new THREE.Matrix4();root.traverse(o=>{if(!o.geometry||o.isInstancedMesh)return;const g=o.geometry=o.geometry.clone(),p=g.attributes.position;inv.copy(o.matrixWorld).invert();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);v.y+=h-H(v.x,v.z);v.applyMatrix4(inv);p.setXYZ(i,v.x,v.y,v.z)}p.needsUpdate=true;g.boundingSphere=null})}
 function buildTunnel(){if(TUN.a===undefined)return;const {a,b}=TUN;
-  const w=TUN.w,O=24,C={pos:[],nor:[],col:[]},E={pos:[],nor:[],col:[]},wall=[.58,.55,.49],tile=[.42,.44,.44],roof=[.2,.19,.185],stone=[.5,.43,.33];
+  const w=TUN.w,O=22,C={pos:[],nor:[],col:[]},E={pos:[],nor:[],col:[]},wall=[.58,.55,.49],tile=[.42,.44,.44],roof=[.2,.19,.185],stone=[.5,.43,.33];
   const quad=(o,A,B,D,F,n,c)=>{for(const q of[A,B,D,A,D,F]){o.pos.push(...q);o.nor.push(...n);o.col.push(...c)}},at=(s,d,y)=>{const [x,z]=tunnelAt(s,d);return[x,y,z]};
   const cs=[[-w,0],[-w,1.3],[-w,3.3]];for(let i=1;i<10;i++){const t=Math.PI*(1-i/10);cs.push([Math.cos(t)*w,3.3+2.3*Math.sin(t)])}cs.push([w,3.3],[w,1.3],[w,0]);
   for(let s=a;s<b-.01;s+=4){const e=Math.min(b,s+4);for(let i=0;i+1<cs.length;i++){const [d0,y0]=cs[i],[d1,y1]=cs[i+1],l=Math.hypot(d1-d0,y1-y0),nd=(y1-y0)/l,ny=-(d1-d0)/l,p=tunnelAt(s,0),q=tunnelAt(s,1),n=[(q[0]-p[0])*nd,ny,(q[1]-p[1])*nd];quad(C,at(s,d0,y0),at(e,d0,y0),at(e,d1,y1),at(s,d1,y1),n,Math.max(y0,y1)<=1.31?tile:Math.max(y0,y1)<=3.31?wall:roof)}
@@ -1286,14 +1286,16 @@ function buildTunnel(){if(TUN.a===undefined)return;const {a,b}=TUN;
       quad(C,at(s,d,y0),at(s,e,y1),at(s,e,top(e)),at(s,d,top(d)),n,stone);quad(C,at(s,d,top(d)),at(s,e,top(e)),at(s-f*.7,e,top(e)),at(s-f*.7,d,top(d)),[0,1,0],[.56,.49,.39]);if(lo)quad(C,at(s+f*.18,d,y0),at(s+f*.18,e,y1),at(s+f*.18,e,y1+.55),at(s+f*.18,d,y0+.55),n,[.62,.56,.45])}
     for(const g of[-1,1]){const k=at(s,g*w,0),m=at(s,g*O,0);addSeg(k[0],k[2],m[0],m[2])}}
   const cm=new THREE.Mesh(toGeo(C),detailMat);cm.castShadow=cm.receiveShadow=true;scene.add(cm);scene.add(new THREE.Mesh(toGeo(E),new THREE.MeshBasicMaterial({vertexColors:true}))) ;
-  {const p=[],n=[],u=[],ix=[],S=Math.ceil((b-a)/3),D=16;for(let i=0;i<=S;i++)for(let j=0;j<=D;j++){const [x,z]=tunnelAt(a+(b-a)*i/S,-O+j*O*2/D);p.push(x,onHill(x,z)+.02,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)}for(let i=0;i<S;i++)for(let j=0;j<D;j++){const k=i*(D+1)+j;ix.push(k,k+1,k+D+2,k,k+D+2,k+D+1,k,k+D+2,k+1,k,k+D+1,k+D+2)}
+  {const p=[],n=[],u=[],ix=[],S=Math.ceil((b-a)/3),D=16;for(let i=0;i<=S;i++)for(let j=0;j<=D;j++){const [x,z]=tunnelAt(a+(b-a)*i/S,-24+j*48/D);p.push(x,onHill(x,z)+.02,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)}for(let i=0;i<S;i++)for(let j=0;j<D;j++){const k=i*(D+1)+j;ix.push(k,k+1,k+D+2,k,k+D+2,k+D+1,k,k+D+2,k+1,k,k+D+1,k+D+2)}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(ix);const m=new THREE.Mesh(g,groundMat);m.castShadow=m.receiveShadow=true;scene.add(m)}
   // ways over the hill end at the fence: take them out of the map people walk by, and the points between fence and tunnel too
   const near=[],dead=new Set();for(let i=0;i<NX.length;i++){const q=inTunnel(NX[i],NZ[i]);if(!q)continue;near.push(i);if(q[0]>a&&q[0]<b&&Math.abs(q[1])>w-.3&&Math.abs(q[1])<O+.3)dead.add(i)}
   for(const i of near)for(const k of ADJ[i].slice())if(dead.has(i)||dead.has(k)||!los(NX[i],NZ[i],NX[k],NZ[k])){ADJ[i]=ADJ[i].filter(v=>v!==k);ADJ[k]=ADJ[k].filter(v=>v!==i)}
+  // the one footpath up to Gibralfaro from the centre dips inside the fence for 30 m: here it follows the outside of it
+  {let u=-1,v=-1;for(const i of near){if(dead.has(i))continue;if(Math.hypot(NX[i]+20,NZ[i]+366)<4)u=i;if(Math.hypot(NX[i]-11,NZ[i]+354)<4)v=i}if(u>=0&&v>=0&&los(NX[u],NZ[u],NX[v],NZ[v])){ADJ[u]=[...ADJ[u],v];ADJ[v]=[...ADJ[v],u];TUN.link=true}}
   if(dead.size){for(const M of[nodesByTile,ngrid])M.forEach((L,k)=>{if(L&&L.some(v=>dead.has(v))){const f=L.filter(v=>!dead.has(v));if(M===ngrid)M[k]=f;else M.set(k,f)}})}}
 function tunnelTile(t,LT){if(TUN.a===undefined)return;for(let s=TUN.a+6;s<TUN.b;s+=13){const [x,z]=tunnelAt(s,0);if(tkey(x,z)===t.k)LT(x,z,12,[255,216,165],{a:.9})}}
-const overTunnel=(x,z)=>{if(TUN.a===undefined)return false;const q=inTunnel(x,z);return!!q&&q[0]>TUN.a&&q[0]<TUN.b&&Math.abs(q[1])>TUN.w&&Math.abs(q[1])<24.4};
+const overTunnel=(x,z)=>{if(TUN.a===undefined)return false;const q=inTunnel(x,z);return!!q&&q[0]>TUN.a&&q[0]<TUN.b&&Math.abs(q[1])>TUN.w&&Math.abs(q[1])<22.4};
 /* ================= tiles (streamed) ================= */
 const tiles=new Map();const props=[];let activeNodes=[];let tilesDirty=true;
 function addProp(p){props.push(p);const c0=Math.floor((p.x-p.r+OX)/CS),c1=Math.floor((p.x+p.r+OX)/CS),r0=Math.floor((p.z-p.r+OZ)/CS),r1=Math.floor((p.z+p.r+OZ)/CS);
