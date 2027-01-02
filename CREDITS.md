@@ -32,12 +32,9 @@ Walking, running, falling, getting-up and zombie motion is derived from the CMU 
 
 | What | Source | Terms |
 |---|---|---|
-| Asphalt (`models/tx_asph*.jpg`) | Poly Haven "asphalt_02" | CC0 |
-| Castle stone (`models/tx_rubble*.jpg`) | Poly Haven "kyrenia_castle_wall" | CC0 |
-| Brick (`models/tx_brick*.jpg`) | Poly Haven "medieval_red_brick" | CC0 |
-| Grass (`models/tx_grass*.jpg`) | Babylon.js asset library | CC BY 4.0 |
+| Photo scans of surfaces (`models/tx_*.jpg`), prepared with `tools/textures/build.sh` | [Poly Haven](https://polyhaven.com/textures): asphalt_02, brick_pavement_02, clay_roof_tiles_02, concrete_wall_007, dry_ground_rocks, floor_pavement, green_metal_rust, japanese_camphor_bark, kyrenia_castle_wall, leafy_grass, marble_01, medieval_blocks_05, medieval_red_brick, painted_metal_shutter, painted_plaster_wall, palm_tree_bark, sandstone_blocks_05, weathered_brown_planks; by Amal Kumar, Charlotte Baglioni, Dario Barresi, Dimitrios Savva, Rico Cilliers and Rob Tuytel | CC0 |
+| Photos of leaves (`models/leaves.png`, `models/blades.png`) | [ambientCG](https://ambientcg.com): LeafSet022, Foliage008 | CC0 |
 | Sky (`models/sky-dusk.jpg`, `models/sky-dusk-hdr.png`) | Poly Haven "qwantani_sunset_puresky", converted with `tools/sky/build.mjs` | CC0 |
-| Paving, plaster, stone (`models/tx_ped*`, `tx_pav*`, `tx_plastern`, `tx_stone*`) | Baked from procedural Blender materials made for this game | Apache License 2.0, with the game |
 | EMT logo (`logos/emt.svg`) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:EMT_logo.svg), drawn by Tyk | Public domain there; still a trademark of EMT |
 
 The names of shops, restaurants, the Centre Pompidou Málaga and EMT appear as they do in the street. They belong to their owners, who have no connection with this game.
