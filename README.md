@@ -13,6 +13,7 @@ The game was built through a long conversation with Claude (Anthropic's AI model
 | ![Calle Cañada de los Ingleses, climbing at 19%](docs/screenshots/steep-street.jpg) | ![The tunnel under the Alcazaba](docs/screenshots/tunnel.jpg) |
 | ![Calle Mundo Nuevo, with its passage under the castle hill](docs/screenshots/mundo-nuevo.jpg) | ![Driving into the underpass of Pasillo Guimbarda](docs/screenshots/underpass.jpg) |
 | ![In the dry bed of the Guadalmedina, under Puente de los Alemanes](docs/screenshots/river-bed.jpg) | ![The infected coming up a ramp out of the river](docs/screenshots/river-ramp.jpg) |
+| ![On the wall walk of the Castillo de Gibralfaro](docs/screenshots/gibralfaro-wall.jpg) | ![The entrance to the castle](docs/screenshots/gibralfaro-gate.jpg) |
 | ![Cruise ship past the lighthouse](docs/screenshots/cruise-ship.jpg) | ![A runner vaulting a parked car](docs/screenshots/street.jpg) |
 
 ## Play it
@@ -71,6 +72,7 @@ Head shots do three times the damage.
 - The real height of the ground, from the quays to Gibralfaro at 128 m: steep streets slow you down, houses stand level on the slope, and Calle Túnel de la Alcazaba runs under the castle hill.
 - Streets on two levels: Calle Mundo Nuevo crosses over the Alcazaba tunnel and has its own passage under the hill, and the underpass of Cañaveral and Pasillo Guimbarda runs below the square. Who is above and who is below cannot see, bite or shoot each other, and hordes take the ramps to get to you.
 - The Guadalmedina with its real dry bed, 3 to 6 m below the streets, to walk from the north edge of the map to the harbour water, under seven bridges. Six ramps lead down. Supplies lie in it, but there is no cover, and a horde can close the ramps.
+- The Castillo de Gibralfaro, 130 m above the port: walk right round on top of its walls, climb the towers, and hold it against a horde that has two gates and six stairs to come up by. The walled Coracha runs down the hill towards the Alcazaba.
 - Hand-modelled landmarks: Puente de los Alemanes, the Cathedral, the Roman Theatre, the fountain in Plaza de la Constitución, La Farola lighthouse with a turning beam, the white pergola and palm grove of Muelle Dos, El Cubo of the Centre Pompidou, Plaza de la Marina with its fountain, Muelle Uno with its real shops and restaurants, yachts in the marina, a cruise ship, and the planted Paseo del Parque.
 - More than a thousand trees, 400 benches and 65 statues and monuments around the port and the Parque stand where they really are.
 - The 96 city bus stops of the area, where they are, with their names, codes and lines. Three buses drive lines 11, 14 and 34 (one on phones): they stop, people get on and off, and when the infected come everybody runs. You can drive any bus that is standing still, like any car.
@@ -104,7 +106,7 @@ Head shots do three times the damage.
 - **Finish** — one pass takes the lit picture to the screen: an eye that adapts to the street, shade opened and bright areas held back, a film curve, split toning, a soft lens edge and grain in the dark. Far things lose colour and turn toward the blue of the air. The sky is a photographed sunset. The method follows [Volta](https://github.com/jcllobet/volta).
 - **Performance** — quality is a ladder of levels in `game.js` (`QL`). A step changes only render-target sizes, which passes run and how much is drawn, never anything that makes a shader rebuild, so the game can move along it during play without stalling. Tiles are built a few milliseconds per frame as you walk. `MZ.bench(seconds)` in the browser console reports frame pacing, script time, draw calls and the current level.
 - **World data** — `world.json` holds the road graph, parks, water and names. `tiles/` holds building footprints, heights and terraces per tile. Both are produced by `tools/world/build_world.py`.
-- **Ground level** — the game is played on a flat map; the height is added when things are drawn. `height.bin` is a 6 m grid made from the IGN terrain model by `tools/world/height.py`, and the blocks every shader is built from raise each vertex by it. Aiming, the camera and speed read the same grid. Where streets cross, the grid holds the lowest surface; `BORES` in `game.js` lists the passages, and everybody remembers the height they stand at and stays on the surface closest to it. The Guadalmedina is one wide passage of this kind (`river.json`, made by `tools/world/river.py`), with its bridges as the upper level.
+- **Ground level** — the game is played on a flat map; the height is added when things are drawn. `height.bin` is a 6 m grid made from the IGN terrain model by `tools/world/height.py`, and the blocks every shader is built from raise each vertex by it. Aiming, the camera and speed read the same grid. Where streets cross, the grid holds the lowest surface; `BORES` in `game.js` lists the passages, and everybody remembers the height they stand at and stays on the surface closest to it. The Guadalmedina is one wide passage of this kind (`river.json`, made by `tools/world/river.py`), with its bridges as the upper level. The walls of Gibralfaro (`castles.json`, made by `tools/world/castles.py`) are levels above the ground, with stone below.
 - **Characters** — converted with Blender into compact binary files in `people/` (two levels of detail, a texture atlas, an alpha mask and a normal map each).
 - **Animation** — walking, running, falling and zombie motion cut from the CMU motion-capture database (`tools/mocap/`).
 - **Other assets** — cars, trees, street furniture, blood splats and several textures are generated by Blender scripts in `tools/blender/`.
@@ -119,6 +121,7 @@ world.json        roads, parks, water, names
 port.json         trees, benches, statues, shops and quay buildings of the port
 height.bin        height of the ground, every 6 m
 river.json        bed, banks, bridges and ramps of the Guadalmedina
+castles.json      walls, towers, stairs and paths of the Castillo de Gibralfaro
 transport.json    bus stops, the routes of three lines, bike racks
 logos/            the EMT logo
 tiles/            buildings and terraces per 240 m tile
