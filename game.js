@@ -158,6 +158,30 @@ class Grid{
    gl_FragColor.rgb=mix(mix(gl_FragColor.rgb,vec3(dot(gl_FragColor.rgb,vec3(.3,.59,.11))),away*.65),vec3(.04,.062,.11),away*.42);
    gl_FragColor.rgb=mix(gl_FragColor.rgb,fc,fogFactor);}
 #endif`}
+/* ================= the height of the ground =================
+   The game itself is played on a flat map: walking, collisions, routes and y = height above the street. The real ground is added when things are drawn:
+   the blocks every shader is built from raise each vertex by the height of the ground below it, less the height where you stand. So whatever stands on
+   the street follows the slope by itself. Wide things that must stay level (buildings) have the slope taken out of their vertices first: see level().
+   height.bin comes from tools/world/height.py: a 6 m grid. Between grid points the ground is two flat triangles, the same ones here, in the shader and in the ground mesh. */
+const HG={nx:0,nz:0,x0:-1206,z0:-720,s:6,d:null},HK={x:0,y:1,z:0},heightTex=(d,w,h)=>{const t=new THREE.DataTexture(d,w,h,THREE.RedFormat,THREE.FloatType);t.needsUpdate=true;return t},HT=heightTex(new Float32Array(4),2,2);
+function H(x,z){const d=HG.d;if(!d)return 0;const fx=clamp((x-HG.x0)/HG.s,0,HG.nx-1.0001),fz=clamp((z-HG.z0)/HG.s,0,HG.nz-1.0001),i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,k=j*HG.nx+i,a=d[k],b=d[k+1],c=d[k+HG.nx],e=d[k+HG.nx+1];return u>=v?a+(b-a)*u+(e-b)*v:a+(e-c)*u+(c-a)*v}
+const up=(x,z)=>H(x,z)-HK.x;   // how much higher the ground is there than where you stand
+function heightData(buf){const a=new Int16Array(buf);HG.nx=a[0];HG.nz=a[1];HG.d=new Float32Array(a.length-2);for(let i=2;i<a.length;i++)HG.d[i-2]=a[i]/100;const t=heightTex(HG.d,HG.nx,HG.nz);for(const k in THREE.ShaderLib)THREE.ShaderLib[k].uniforms.uHt.value=t}   // a texture of its own: the placeholder has been to the graphics card by now, and its size there cannot change
+// takes the slope out of the vertices i0..i1 of a list x,y,z: after the lift they stand as on flat ground of height h
+function level(p,i0,i1,h){for(let i=i0;i<i1;i+=3)p[i+1]+=h-H(p[i],p[i+2])}
+{const C=THREE.ShaderChunk,L=THREE.ShaderLib,chg=(k,a,b)=>{if(!C[k].includes(a))console.error('shader block',k,'has changed');C[k]=C[k].replace(a,b)};
+  C.clipping_planes_pars_vertex+=`
+uniform highp sampler2D uHt;uniform vec3 uHk;
+float lift(vec2 p){vec2 n=vec2(textureSize(uHt,0)),f=clamp((p-vec2(${HG.x0}.,${HG.z0}.))/${HG.s}.,vec2(0.),n-1.0001),c=floor(f);f-=c;ivec2 q=ivec2(c);
+ float a=texelFetch(uHt,q,0).r,b=texelFetch(uHt,q+ivec2(1,0),0).r,d=texelFetch(uHt,q+ivec2(0,1),0).r,e=texelFetch(uHt,q+ivec2(1,1),0).r;
+ return((f.x>=f.y?a+(b-a)*f.x+(e-b)*f.y:a+(e-d)*f.x+(d-a)*f.y)-uHk.x)*uHk.y;}`;
+  chg('project_vertex','mvPosition = modelViewMatrix * mvPosition;','mvPosition = modelMatrix * mvPosition;mvPosition.y += lift(mvPosition.xz);mvPosition = viewMatrix * mvPosition;');
+  chg('worldpos_vertex','worldPosition = modelMatrix * worldPosition;','worldPosition = modelMatrix * worldPosition;worldPosition.y += lift(worldPosition.xz);');
+  L.sprite.vertexShader=L.sprite.vertexShader.replace(/vec4 mvPosition = [^;]*;/,'vec4 mvPosition = modelMatrix[3];mvPosition.y += lift(mvPosition.xz);mvPosition = viewMatrix * mvPosition;');
+  for(const k in L){L[k].uniforms.uHt={value:HT};L[k].uniforms.uHk={value:HK}}
+  // what the camera can see is decided from bounding spheres on the flat map: raise them too, and widen them by what the ground does below them
+  const F=THREE.Frustum.prototype,is=F.intersectsSphere,S=new THREE.Sphere();F.intersectsObject=function(o){if(o.boundingSphere!==undefined){if(o.boundingSphere===null)o.computeBoundingSphere();S.copy(o.boundingSphere)}else{if(o.geometry.boundingSphere===null)o.geometry.computeBoundingSphere();S.copy(o.geometry.boundingSphere)}S.applyMatrix4(o.matrixWorld);
+    if(HG.d&&o.parent){const c=S.center,r=Math.min(S.radius,260);let lo=1e9,hi=-1e9;for(const a of[-1,-.5,0,.5,1])for(const b of[-1,-.5,0,.5,1]){const h=up(c.x+a*r,c.z+b*r);if(h<lo)lo=h;if(h>hi)hi=h}c.y+=(lo+hi)/2*HK.y;S.radius+=(hi-lo)/2+1}return is.call(this,S)}}
 const canvas=$('c');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:TOUCH,powerPreference:'high-performance'});renderer.debug.checkShaderErrors=DEBUG;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
@@ -228,7 +252,7 @@ let QN=QMAX,Q=QL[QN],PR=Math.min(DPR,Q.pr),shTick=0,hrK=1;
 const RHIDE=[],RU={tex:{value:new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1)},res:{value:new THREE.Vector2(1,1)},k:{value:0}};RU.tex.value.needsUpdate=true;
 const reflRT=TOUCH?null:new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType});
 function renderRefl(){if(!reflRT)return;const hid=[];for(const m of RHIDE)if(m.visible){m.visible=false;hid.push(m)}for(const r of rigs)if(r.lo.m.visible){r.lo.m.visible=false;hid.push(r.lo.m)}if(shadowM&&shadowM.visible){shadowM.visible=false;hid.push(shadowM)}
-  const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;RU.k.value=0;scene.scale.y=-1;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,cam);renderer.setRenderTarget(null);scene.scale.y=1;scene.updateMatrixWorld(true);
+  const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;RU.k.value=0;scene.scale.y=-1;HK.y=-1;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,cam);renderer.setRenderTarget(null);scene.scale.y=1;HK.y=1;scene.updateMatrixWorld(true);
   renderer.shadowMap.autoUpdate=au;for(const m of hid)m.visible=true;RU.tex.value=reflRT.texture;RU.k.value=1}
 const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:TOUCH?0:4,depthTexture:TOUCH?null:new THREE.DepthTexture(4,4)}));
 if(composer.renderTarget2.depthTexture)composer.renderTarget2.depthTexture=new THREE.DepthTexture(4,4);   // three.js 0.170 clones a depth texture onto the same GPU texture: contact shadows would then read the depth they are drawing over, which draws nothing at all
@@ -474,7 +498,7 @@ function buildMaterials(){
   bMat.onBeforeCompile=sh=>{
     sh.uniforms.uNoise=U.uNoise;sh.uniforms.uRnd=U.uRnd;sh.uniforms.uTime=U.uTime;
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 wuv;varying vec4 vWuv;varying vec3 vWp;varying vec3 vWn;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvWuv=wuv;vWp=(modelMatrix*vec4(transformed,1.)).xyz;vWn=normal;');
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvWuv=wuv;vWp=(modelMatrix*vec4(transformed,1.)).xyz;vWp.y+=lift(vWp.xz);vWn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
       uniform sampler2D uNoise;uniform sampler2D uRnd;uniform float uTime;varying vec4 vWuv;varying vec3 vWp;varying vec3 vWn;float zGlass;vec3 zLit;
       float rnd2(float a,float b){return texelFetch(uRnd,ivec2(int(mod(a,64.)),int(mod(b,64.))),0).r;}
@@ -649,22 +673,30 @@ let TREE=null,PROPS=null;
 let farolaG=null;
 function buildStatic(){
   TX.pav.repeat.set(4600/3,3600/3);TX.pavN.repeat.copy(TX.pav.repeat);
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(4600,3600),groundMat);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);RHIDE.push(ground);
+  {const S=HG.s,nx=HG.nx||2,nz=HG.nz||2,X=i=>i<0?-2300:i>=nx?2300:HG.x0+i*S,Zz=j=>j<0?-1800:j>=nz?1800:HG.z0+j*S,chunk=(i0,i1,j0,j1)=>{const w=i1-i0+1,p=[],n=[],u=[],ix=[];
+      for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const x=X(i),z=Zz(j);p.push(x,0,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)}
+      for(let j=0;j<j1-j0;j++)for(let i=0;i<w-1;i++){const a=j*w+i;ix.push(a,a+w+1,a+1,a,a+w,a+w+1)}   // both triangles share the corner nearest the north-west and the one opposite
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(ix);
+      const m=new THREE.Mesh(g,groundMat);m.receiveShadow=true;scene.add(m);RHIDE.push(m)};
+    for(let j=-1;j<nz;j+=40)for(let i=-1;i<nx;i+=40)chunk(i,Math.min(nx,i+40),j,Math.min(nz,j+40))}
   const A={p:[],u:[]},Pd={p:[],u:[]},F={p:[],c:[]};const line=hex('#b9b5a8'),kerb=hex('#77746e');
   const quad=(o,ax,az,bx,bz,w,y,c,sc)=>{const ex=bx-ax,ez=bz-az,L=Math.hypot(ex,ez);if(L<.01)return;const ux=ex/L,uz=ez/L,px=-uz*w/2,pz=ux*w/2;
-    ax-=ux*w*.3;az-=uz*w*.3;bx+=ux*w*.3;bz+=uz*w*.3;const v=[[ax+px,az+pz],[bx+px,bz+pz],[bx-px,bz-pz],[ax+px,az+pz],[bx-px,bz-pz],[ax-px,az-pz]];
+    ax-=ux*w*.3;az-=uz*w*.3;bx+=ux*w*.3;bz+=uz*w*.3;const n=Math.ceil((L+w*.6)/3),m=w>2?Math.ceil(w/3):1,v=[],at=(i,j)=>{const t=i/n,k=1-2*j/m;return[ax+(bx-ax)*t+px*k,az+(bz-az)*t+pz*k]};   // in pieces of 3 m, so that it bends with the ground
+    for(let i=0;i<n;i++)for(let j=0;j<m;j++)v.push(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j),at(i+1,j+1),at(i,j+1));
     for(const q of v){o.p.push(q[0],y,q[1]);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(q[0]/sc,q[1]/sc)}};
   for(const s of roadSegs){if(s[5]>0){quad(F,s[0],s[1],s[2],s[3],s[5]+.5,.045,kerb);quad(A,s[0],s[1],s[2],s[3],s[5],.07,null,4);
       const L=Math.hypot(s[2]-s[0],s[3]-s[1]);if(s[5]>=7&&L>6){const ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;for(let d=1;d+2<L;d+=6)quad(F,s[0]+ux*d,s[1]+uz*d,s[0]+ux*(d+2),s[1]+uz*(d+2),.13,.09,line)}}
     else quad(Pd,s[0],s[1],s[2],s[3],s[4]===LARIOS?9:3.4,.03,null,3.2)}
-  const poly=(arr,y,c,o)=>{const con=[];for(let i=0;i<arr.length;i+=2)con.push(new THREE.Vector2(arr[i],arr[i+1]));
+  const poly=(arr,y,c,o,fl)=>{const con=[];for(let i=0;i<arr.length;i+=2)con.push(new THREE.Vector2(arr[i],arr[i+1]));
     for(const f0 of THREE.ShapeUtils.triangulateShape(con,[])){const A=con[f0[0]],B=con[f0[1]],C=con[f0[2]],f=((B.y-A.y)*(C.x-A.x)-(B.x-A.x)*(C.y-A.y))<0?[f0[0],f0[2],f0[1]]:f0;   // every triangle faces up
-      for(const vi of f){o.p.push(con[vi].x,y,con[vi].y);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(con[vi].x/18,con[vi].y/18)}}};
+      const put=(a,b,d,k)=>{const l=[Math.hypot(a[0]-b[0],a[1]-b[1]),Math.hypot(b[0]-d[0],b[1]-d[1]),Math.hypot(d[0]-a[0],d[1]-a[1])],i=l.indexOf(Math.max(...l));
+        if(l[i]>5&&k<16&&fl===undefined){const [p,q,r]=i===0?[a,b,d]:i===1?[b,d,a]:[d,a,b],m=[(p[0]+q[0])/2,(p[1]+q[1])/2];put(p,m,r,k+1);put(m,q,r,k+1);return}
+        for(const v of[a,b,d]){o.p.push(v[0],fl===undefined?y:y+fl-H(v[0],v[1]),v[1]);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(v[0]/18,v[1]/18)}};put(...f.map(vi=>[con[vi].x,con[vi].y]),0)}};
   const Gr={p:[],u:[]};for(const p of W.p)poly(p,.05,null,Gr);TX.grass.repeat.set(7,7);TX.grassN.repeat.set(7,7);
   const mk=(o,mat)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(o.p,3));if(o.c)g.setAttribute('color',new THREE.Float32BufferAttribute(o.c,3));if(o.u)g.setAttribute('uv',new THREE.Float32BufferAttribute(o.u,2));
     const N=new Float32Array(o.p.length);for(let i=1;i<N.length;i+=3)N[i]=1;g.setAttribute('normal',new THREE.BufferAttribute(N,3));const m=new THREE.Mesh(g,mat);m.receiveShadow=true;scene.add(m);RHIDE.push(m);return m};
   mk(A,asphMat);mk(Pd,pedMat);mk(F,flatMat);const grassM=lit(new THREE.MeshStandardMaterial({map:TX.grass,normalMap:TX.grassN,normalScale:new THREE.Vector2(1.3,1.3),roughness:1,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));mk(Gr,grassM);
-  const Wt={p:[],u:[]};for(const w of W.w)poly(w,.08,null,Wt);for(const w of W.sea)poly(w,.08,null,Wt);mk(Wt,waterMat);
+  const Wt={p:[],u:[]};for(const w of W.w){let h=0;for(let i=0;i<w.length;i+=2)h+=H(w[i],w[i+1])*2/w.length;poly(w,.08,null,Wt,h)}for(const w of W.sea)poly(w,.08,null,Wt,0);mk(Wt,waterMat);
   {// the cathedral's west front on Plaza del Obispo, from written descriptions: two storeys and three bays between paired columns, deep round arches, the finished north tower (84 m) and the stump of the south one
     const C={pos:[],nor:[],col:[]},PT=[],st=[.8,.73,.6],st2=[.7,.63,.5],dk=[.045,.04,.035],wd=[.2,.12,.07],pk=[.56,.36,.33],ir=[.05,.05,.055];
     const bx=(cx,cy,cz,hx,hy,hz,c)=>obox(C,cx,cy,cz,0,1,-1,0,hz,hx,hy,c||st),cyl=(x,y,z,r,h,c,n=10,r2)=>PT.push([new THREE.CylinderGeometry(r2===undefined?r:r2,r,h,n),TM(x,y,z),c||st]);
@@ -1265,7 +1297,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   if(data.b.length){
     const T={p:[],n:[],c:[],w:[],u:[]},D={pos:[],nor:[],col:[]},RL={p:[],n:[],u:[]};
     const rquad=(a,b,y0,y1,nx,nz)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])/1.3;RL.p.push(a[0],y0,a[1],b[0],y0,b[1],b[0],y1,b[1],a[0],y0,a[1],b[0],y1,b[1],a[0],y1,a[1]);RL.u.push(0,0,L,0,L,1,0,0,L,1,0,1);for(let q=0;q<6;q++)RL.n.push(nx,0,nz)};
-    for(const b of data.b){yield;
+    for(const b of data.b){yield;const v0=[T.p.length,D.pos.length,RL.p.length];
       if((b[0]===365||b[0]===35)&&b[3]<-90&&b[3]>-150&&b[4]<-210&&b[4]>-285)continue;
       if(b[0]===848&&Math.abs(b[3]-90.3)<3&&Math.abs(b[4]-542.9)<3)continue;
       const id=b[0],h=b[1],k=(b.length-3)/2,bs=id%64;let area=0;const con=[];
@@ -1306,6 +1338,9 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
         u0+=L}
       for(const f of THREE.ShapeUtils.triangulateShape(con,[])){const A=con[f[0]],Bq=con[f[1]],Cq=con[f[2]],o=((Bq.x-A.x)*(Cq.y-A.y)-(Bq.y-A.y)*(Cq.x-A.x))>0?[f[0],f[2],f[1]]:f;
         for(const vi of o){T.p.push(con[vi].x,h,con[vi].y);T.n.push(0,1,0);T.c.push(rc[0],rc[1],rc[2]);T.w.push(-1000,0,h,0);T.u.push(con[vi].x/3,con[vi].y/3)}}
+      // on a slope the house stays level: at the middle height of its corners, with the walls carried down to the street on the low side
+      let lo=1e9,hi=-1e9;for(let i=0;i<k;i++){const q=H(b[3+i*2],b[4+i*2]);lo=Math.min(lo,q);hi=Math.max(hi,q)}
+      if(hi-lo>1){const m=(lo+hi)/2;for(let i=v0[0];i<T.p.length;i+=3){const q=m-H(T.p[i],T.p[i+2]);if(T.p[i+1]===0){const y=Math.min(-.3,q-.3);T.p[i+1]=y;const w=i/3*4;if(T.w[w]>-500)T.w[w+1]=y-q;T.u[i/3*2+1]=(y-q)/3}else T.p[i+1]+=q}level(D.pos,v0[1],D.pos.length,m);level(RL.p,v0[2],RL.p.length,m)}
     }
     yield;const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(T.p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(T.n,3));
@@ -1912,7 +1947,7 @@ function say(q,line){line=line.replace(/^“|”$/g,'');const m=/^Voy a (.+)\.$/
   SAY.q=q;SAY.t=clamp(.9+line.length*.055,1.3,4);e.classList.remove('off')}
 function sayAt(dt){if(SAY.t<=0)return;const e=$('says'),q=SAY.q;SAY.t-=dt;if(SAY.t<=0){e.classList.add('off');return}
   if(q&&!q.gone){SAY.x=q.x;SAY.z=q.z;SAY.y=(q.state==='dead'?.6:1.9)*(q.s||1)+(q.cl||0)}   // follows the head; stays where it was if they are gone
-  v3.set(SAY.x,SAY.y,SAY.z).project(cam);const W=innerWidth,H=innerHeight,back=v3.z>1,d=Math.hypot(SAY.x-cam.position.x,SAY.z-cam.position.z),k=clamp(1.05-d/60,.72,1);
+  v3.set(SAY.x,SAY.y+up(SAY.x,SAY.z),SAY.z).project(cam);const W=innerWidth,H=innerHeight,back=v3.z>1,d=Math.hypot(SAY.x-cam.position.x,SAY.z-cam.position.z),k=clamp(1.05-d/60,.72,1);
   let x=(v3.x*.5+.5)*W,y=(-v3.y*.5+.5)*H;if(back){x=x<W/2?W-70:70;y=H*.4}   // behind you: pinned to the side they are on
   e.style.transform=`translate(${clamp(x,90,W-90)}px,${clamp(y,70,H-90)}px) translate(-50%,-100%) scale(${k.toFixed(2)})`}
 // toast(text, ms, who): one line under the action prompt. Quoted words go to the speaker's bubble; "A: b" gets a bold start; things picked up lead with their icon
@@ -2383,15 +2418,17 @@ function enterCyl(rx,rz,dx,dz,sl,oy,r,y0,h){const m=rx*dx+rz*dz;if(m<C0||m-r>CB)
 const NEAR={p:[],z:[],q:[],a:[]};
 function gather(ox,oz,dx,dz,k){const f=(L,O)=>{O.length=0;for(const e of L){const rx=e.x-ox,rz=e.z-oz,m=rx*dx+rz*dz;if(m>-2&&m<93&&Math.abs(rx*dz-rz*dx)<1.6+k*Math.max(0,m))O.push(e)}};f(props,NEAR.p);f(zombies,NEAR.z);f(people,NEAR.q);f(flowA,NEAR.a)}
 // from a point, along a unit direction, up to max metres. from: ignore anything nearer than this. skip: whoever is shooting. low: ignore cars and street furniture nearer than this (police shoot over their own)
-function castShot(H,ox,oy,oz,ux,uy,uz,max,from,skip,low,near){
-  const hl=Math.max(.05,Math.hypot(ux,uz)),dx=ux/hl,dz=uz/hl,sl=uy/hl;let v;C0=(from||0)*hl;CB=max*hl;H.kind='';H.e=null;H.head=false;
-  if(sl<-.002&&oy/-sl<CB){CB=oy/-sl;H.kind='ground'}
-  v=rayWalls(ox,oz,dx,dz,CB);if(v<CB){CB=v;H.kind='wall'}
-  for(const p of near?NEAR.p:props){if(p.gone||!(p.own?!p.own.dead&&!p.own.gone:p.car))continue;const rx=p.x-ox,rz=p.z-oz;if(low&&rx*rx+rz*rz<low*low)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,p.car||p.hit>1?p.r:p.hit,p.y||0,p.hh||1.5);if(v>=0){CB=v;H.kind='prop';H.e=p}}
-  for(const z of near?NEAR.z:zombies){if(z.dead||z===skip)continue;const rx=z.x-ox,rz=z.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(z,true);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='z';H.e=z;H.head=oy+sl*Math.min(v+BB.r*.6,Math.max(v,rx*dx+rz*dz))>BB.hd}}
-  for(const q of near?NEAR.q:people){if(q.state==='dead'||q.state==='bus'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='q';H.e=q;H.head=false}}
-  for(const a of near?NEAR.a:flowA){const rx=a.x-ox,rz=a.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,.32,0,1.78);if(v>=0){CB=v;H.kind='f';H.e=a;H.head=false}}
-  H.t=CB/hl;H.x=ox+dx*CB;H.y=Math.max(.03,oy+sl*CB);H.z=oz+dz*CB;return H}
+function castShot(Ht,ox,oy,oz,ux,uy,uz,max,from,skip,low,near){
+  let EH=0;const hl=Math.max(.05,Math.hypot(ux,uz)),dx=ux/hl,dz=uz/hl,sl=uy/hl;let v;C0=(from||0)*hl;CB=max*hl;Ht.kind='';Ht.e=null;Ht.head=false;
+  const o0=up(ox,oz);oy+=o0;   // heights along the ray, like the picture, are measured from where you stand
+  if(HG.d){let a=0;for(let t=Math.max(.5,C0);t<CB;t+=a<20?1.5:3){a=t;if(oy+sl*t<up(ox+dx*t,oz+dz*t)){let p=Math.max(0,t-3),q=t;for(let i=0;i<7;i++){const m=(p+q)/2;if(oy+sl*m<up(ox+dx*m,oz+dz*m))q=m;else p=m}CB=q;Ht.kind='ground';break}}}
+  else if(sl<-.002&&oy/-sl<CB){CB=oy/-sl;Ht.kind='ground'}
+  v=rayWalls(ox,oz,dx,dz,CB);if(v<CB){CB=v;Ht.kind='wall'}
+  for(const p of near?NEAR.p:props){if(p.gone||!(p.own?!p.own.dead&&!p.own.gone:p.car))continue;const rx=p.x-ox,rz=p.z-oz;if(low&&rx*rx+rz*rz<low*low)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,p.car||p.hit>1?p.r:p.hit,(p.y||0)+up(p.x,p.z),p.hh||1.5);if(v>=0){CB=v;Ht.kind='prop';Ht.e=p}}
+  for(const z of near?NEAR.z:zombies){if(z.dead||z===skip)continue;const rx=z.x-ox,rz=z.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(z,true);EH=up(z.x,z.z);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y+EH,BB.h);if(v>=0){CB=v;Ht.kind='z';Ht.e=z;Ht.head=oy+sl*Math.min(v+BB.r*.6,Math.max(v,rx*dx+rz*dz))>BB.hd+EH}}
+  for(const q of near?NEAR.q:people){if(q.state==='dead'||q.state==='bus'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);EH=up(q.x,q.z);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y+EH,BB.h);if(v>=0){CB=v;Ht.kind='q';Ht.e=q;Ht.head=false}}
+  for(const a of near?NEAR.a:flowA){const rx=a.x-ox,rz=a.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,.32,up(a.x,a.z),1.78);if(v>=0){CB=v;Ht.kind='f';Ht.e=a;Ht.head=false}}
+  Ht.t=CB/hl;Ht.x=ox+dx*CB;Ht.z=oz+dz*CB;Ht.y=Math.max(.03,oy+sl*CB-up(Ht.x,Ht.z));return Ht}
 /* ---------- camera rig and aiming: the shot goes where the crosshair points ---------- */
 const CAMS={x:0,y:2,z:0,fx:0,fy:0,fz:1,d:3},AIM={tx:0,ty:1.4,tz:0,z:null,q:null,head:false,dist:50};
 let camD=3;
@@ -2401,9 +2438,9 @@ function camPose(dt){
   const px=P.x+rx*sh,pz=P.z+rz*sh,py=P.car?(P.car.bus?4.9:2.15):1.6+P.cl*.8+P.y*.75-P.crK*.55,want0=P.sc?4.1:P.car?(P.car.bus?11.5:6.6):mix(innerWidth<innerHeight?3.4:3.0,1.5,P.aimK),hd=want0*cp;
   const wd=rayWalls(px,pz,-sy,-cy,hd+.45),want=Math.max(.35,hd>1e-3?want0*Math.min(1,(wd-.4)/hd):want0);
   camD=want<camD?want:camD+(want-camD)*Math.min(1,dt*5);
-  CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3,py-sp*camD);CAMS.d=camD;
+  CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3+up(CAMS.x,CAMS.z),py-sp*camD);CAMS.d=camD;
   // what is under the crosshair?
-  castShot(AH,CAMS.x,CAMS.y,CAMS.z,CAMS.fx,CAMS.fy,CAMS.fz,120,camD+.1,null);const t=Math.max(AH.t,camD+1.2);
+  castShot(AH,CAMS.x,CAMS.y-up(CAMS.x,CAMS.z),CAMS.z,CAMS.fx,CAMS.fy,CAMS.fz,120,camD+.1,null);const t=Math.max(AH.t,camD+1.2);
   AIM.z=AH.kind==='z'&&AH.t<90?AH.e:null;AIM.q=AH.kind==='q'||AH.kind==='f'?AH.e:null;AIM.head=!!AIM.z&&AH.head;
   AIM.tx=CAMS.x+CAMS.fx*t;AIM.ty=CAMS.y+CAMS.fy*t;AIM.tz=CAMS.z+CAMS.fz*t;AIM.dist=t;
 }
@@ -2424,10 +2461,10 @@ function fire(){
   const M=muzzle();let tx=AIM.tx,ty=AIM.ty,tz=AIM.tz;
   // on a touch screen, bend a hip shot toward the nearest target close to the crosshair
   if(TOUCH&&!AIM.z&&!AIM.q){let ba=.12,bz=null;const a0=Math.atan2(tx-M.x,tz-M.z);for(const z of zombies){if(z.dead)continue;const dx=z.x-M.x,dz=z.z-M.z,d2=dx*dx+dz*dz;if(d2>1200)continue;let da=Math.atan2(dx,dz)-a0;da=Math.atan2(Math.sin(da),Math.cos(da));if(Math.abs(da)<ba){ba=Math.abs(da);bz=z}}
-    if(bz&&los(M.x,M.z,bz.x,bz.z)){tx=bz.x;tz=bz.z;ty=1.25*bz.s}}
+    if(bz&&los(M.x,M.z,bz.x,bz.z)){tx=bz.x;tz=bz.z;ty=1.25*bz.s+up(bz.x,bz.z)}}
   {const cx=cam.position.x,cy=cam.position.y,cz=cam.position.z;let rx=AIM.tx-cx,ry=AIM.ty-cy,rz=AIM.tz-cz;const rl=Math.hypot(rx,ry,rz)||1;rx/=rl;ry/=rl;rz/=rl;let bt=75,bl=null,bT=null;
-    for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off||lp.y===undefined)continue;const ex=lp.x-cx,ey=lp.y-cy,ez=lp.z-cz,tt=ex*rx+ey*ry+ez*rz;if(tt<1.5||tt>=bt||tt>rl+1.5)continue;const px=ex-rx*tt,py=ey-ry*tt,pz=ez-rz*tt;if(px*px+py*py+pz*pz<(.26+tt*(TOUCH?.03:.013))**2&&los(M.x,M.z,lp.x,lp.z)){bt=tt;bl=lp;bT=t}}
-    if(bl){tx=bl.x;ty=bl.y;tz=bl.z;lampOff(bT,bl)}}
+    for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off||lp.y===undefined)continue;const ex=lp.x-cx,ey=lp.y+up(lp.x,lp.z)-cy,ez=lp.z-cz,tt=ex*rx+ey*ry+ez*rz;if(tt<1.5||tt>=bt||tt>rl+1.5)continue;const px=ex-rx*tt,py=ey-ry*tt,pz=ez-rz*tt;if(px*px+py*py+pz*pz<(.26+tt*(TOUCH?.03:.013))**2&&los(M.x,M.z,lp.x,lp.z)){bt=tt;bl=lp;bT=t}}
+    if(bl){tx=bl.x;ty=bl.y+up(bl.x,bl.z);tz=bl.z;lampOff(bT,bl)}}
   // the round starts at the shoulder, half a metre behind the muzzle, so somebody right on top of you is in its way too
   const sx=M.x-Math.sin(P.yaw)*.55,sy=M.y,sz=M.z-Math.cos(P.yaw)*.55,dx=tx-sx,dy=ty-sy,dz=tz-sz,l0=Math.hypot(dx,dz)||1,baseA=Math.atan2(dx,dz),baseS=dy/l0,spread=mix(Wp.hip,Wp.ads,P.aimK)+P.bloom+(P.sc?.035+Math.abs(P.sc.v)*.006:P.aimK<.5?P.moving*.02:0);
   flashL.position.set(M.x,M.y+.04,M.z);flashL.intensity=420;if(player)player.mf.material.opacity=1;P.fr=rnd(6);P.fs=rnd(.7,1.15)*(Wp.pel>1?1.5:1);muzzleFx(M.x,M.y,M.z,Math.sin(baseA),Math.cos(baseA),Wp.pel>1);
@@ -2528,7 +2565,7 @@ function copAI(q,dt){q.state='cop';q.moving=0;q.sp=0;q.cyc=(q.cyc+dt*.4)%1;q.aim
   let best=null,bd=30*30;for(const z of zombies){if(z.dead||z.rise>0)continue;const d=(z.x-q.x)**2+(z.z-q.z)**2;if(d<bd){bd=d;best=z}}
   q.tg=best;if(!best||!los(q.x,q.z,best.x,best.z))return;
   if(q.aim<=0){q.aim=1.6;q.ct=rnd(.25,.4);return}   // the gun comes up first
-  q.aim=1.6;const head=Math.random()<.18,y=1.42*q.s;bodyBox(best,true);const d=Math.sqrt(bd)||1,ty=BB.y+BB.h*(head?.88:.65);let a=Math.atan2(best.x-q.x,best.z-q.z);
+  q.aim=1.6;const head=Math.random()<.18,y=1.42*q.s;bodyBox(best,true);const d=Math.sqrt(bd)||1,ty=BB.y+BB.h*(head?.88:.65)+up(best.x,best.z)-up(q.x,q.z);let a=Math.atan2(best.x-q.x,best.z-q.z);
   const lineUp=a=>{const sl=(ty-y)/d,n=1/Math.hypot(1,sl),ux=Math.sin(a),uz=Math.cos(a);castShot(SH,q.x,y,q.z,ux*n,sl*n,uz*n,60,.1,q,5);
     const px=P.x-q.x,pz=P.z-q.z,pt=px*ux+pz*uz;return SH.kind!=='q'&&SH.kind!=='f'&&!(pt>0&&pt<SH.t&&Math.abs(px*uz-pz*ux)<.6)};   // false: you or somebody else would take it
   if(!lineUp(a)){q.ct=.3;return}
@@ -2693,7 +2730,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
   P.cd-=dt;P.mcd-=dt;if(P.rel>0){P.rel-=dt;if(P.rel<=0)finishReload()}
   // recoil settles back, spread tightens
   {const r=P.rec*Math.min(1,dt*7);P.pitch-=r;P.rec-=r;P.bloom=Math.max(0,P.bloom-dt*.07)}
-  camPose(dt);updLoose(dt);updWave(dt);
+  HK.x=H(P.x,P.z);camPose(dt);updLoose(dt);updWave(dt);
   if(TOUCH&&!P.carry&&AIM.z&&P.aimK>.6&&AIM.dist<45)input.auto=true;else input.auto=false;
   if(P.carry){if(input.fire){throwIt();input.fire=input.held=false}}
   else if(input.fire||input.auto){if(P.car){honk();input.fire=false}else if(busy&&!P.sc||P.act){if(P.cl>0&&input.fire){toast('You need both hands',1200);input.fire=false}}else{fire();if(!WEAP[P.w].auto&&!TOUCH&&P.mags[P.w]>0)input.fire=false}}
@@ -2862,6 +2899,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
 /* ================= render ================= */
 const camT=new THREE.Vector3(),v3=new THREE.Vector3(),aimDir=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0);
 function render(dt,time,rdt){
+  HK.x=H(P.x,P.z);
   if(farolaG)farolaG.rotation.y=time*.314;
   const sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),fx=sy,fz=cy,rx=-cy,rz=sy;
   if(state!=='play')camPose(dt||.016);
@@ -2898,7 +2936,7 @@ function render(dt,time,rdt){
   const gl=[1,1.9,2.1][P.w],pist=P.w===0;{const sw=P.melee>0&&!P.thr;pl.gun.userData.gMach.visible=sw;pl.gun.userData.gPistol.visible=pist&&!sw;pl.gun.userData.gLong.visible=!pist&&!sw}pl.gun.scale.set(1,1,pist?1:gl);
   pl.mf.position.copy(_a).addScaledVector(aimDir,pist?.3:.62*gl+.1);pl.mf.quaternion.copy(cam.quaternion);pl.mf.rotateZ(P.fr||0);pl.mf.scale.setScalar(P.fs||1);pl.mf.material.opacity*=Math.exp(-40*dt);
   const las=!P.carry&&P.aimK>.5&&P.rel<=0;pl.laser.visible=pl.dot.visible=las;
-  if(las){_b.copy(_a).addScaledVector(aimDir,.5*gl);camT.set(AIM.tx,AIM.ty,AIM.tz);pl.laser.position.copy(_b);pl.laser.lookAt(camT);pl.laser.scale.z=_b.distanceTo(camT);pl.dot.position.copy(camT)}
+  if(las){_b.copy(_a).addScaledVector(aimDir,.5*gl);camT.set(AIM.tx,AIM.ty-up(AIM.tx,AIM.tz),AIM.tz);pl.laser.position.copy(_b);pl.laser.lookAt(camT);pl.laser.scale.z=_b.distanceTo(camT);pl.dot.position.copy(camT)}
   {const tb=Math.sin(time*(spd>4?11:6.5)),ts=spd>4?.55:spd>.3?.2:.035,sag=spd>4&&pl.rdy<.5?1.6:0;   // the torch is in a hand: it lags behind the turn, bobs with each step, and dips when you sprint
     v3.set(P.x+fx*12+rx*tb*ts*.7,1.45+Math.tan(P.pitch)*12-Math.abs(tb)*ts*.5-sag,P.z+fz*12+rz*tb*ts*.7);if(dt>0&&torch.target.position.lengthSq()>0)torch.target.position.lerp(v3,Math.min(1,dt*9));else torch.target.position.copy(v3);
     torch.position.set(M.x+fx*.75,M.y+.04,M.z+fz*.75);torch.intensity=P.car&&P.hid?0:130;
@@ -3091,7 +3129,7 @@ const J=u=>fetch(u).then(r=>r.json());
 function boot(data){
   saved=data&&data.g||null;
   try{const b=JSON.parse(localStorage.getItem('malagaz2')||'{}');if(b.d)$('stats').textContent=`Best: night ${b.d} · ${b.k} kills · ${b.r||0} rescued`}catch(e){}
-  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr])=>{TREE=tj;PROPS=pr;
+  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null),fetch('height.bin').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr,hb])=>{if(hb)heightData(hb);TREE=tj;PROPS=pr;
     W=m;initWorld();if(po)portData(po);if(tr)transportData(tr);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildPort();buildBus();buildScooters();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
     // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
@@ -3105,4 +3143,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,SCOOTS,getOn,getOff,fallOff,resetScoots,propScoot,setScoot,get SCR(){return SCR},get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,H,HK,HG,up,SCOOTS,getOn,getOff,fallOff,resetScoots,propScoot,setScoot,get SCR(){return SCR},get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
