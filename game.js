@@ -38,7 +38,7 @@ function initWorld(){
   HX=W.meta.half[0];HZ=W.meta.half[1];TS=W.meta.ts;NTX=Math.ceil(HX*2/TS);NTZ=Math.ceil(HZ*2/TS);TILESET=new Set(W.tiles);
   OX=HX+60;OZ=HZ+60;GW=Math.ceil(OX*2/CS);GH=Math.ceil(OZ*2/CS);wgrid=new Array(GW*GH);bgrid=new Array(GW*GH);pgrid=new Array(GW*GH);
   const g=W.g;for(let i=0;i<g.n.length;i+=2){NX.push(g.n[i]);NZ.push(g.n[i+1])}
-  ADJ=g.a;dist=new Float32Array(NX.length);nxt=new Int32Array(NX.length);nodeW=new Float32Array(NX.length);nodeName=new Int16Array(NX.length).fill(-1);
+  ADJ=g.a;riverNodes();dist=new Float32Array(NX.length);nxt=new Int32Array(NX.length);nodeW=new Float32Array(NX.length);nodeName=new Int16Array(NX.length).fill(-1);
   NGW=Math.ceil(OX*2/NG);NGH=Math.ceil(OZ*2/NG);ngrid=new Array(NGW*NGH);nodesByTile=new Map();
   for(let i=0;i<NX.length;i++){const k=Math.floor((NZ[i]+OZ)/NG)*NGW+Math.floor((NX[i]+OX)/NG);(ngrid[k]||(ngrid[k]=[])).push(i);
     const tk=tkey(NX[i],NZ[i]);let a=nodesByTile.get(tk);if(!a)nodesByTile.set(tk,a=[]);a.push(i)}
@@ -189,44 +189,70 @@ const BORES=[
   {name:'Mundo Nuevo',re:/^Calle Mundo Nuevo$/,p:[[32.9,-319.7],[34.5,-318.2],[69.5,-280.2],[74.1,-272.2]],w:2.3,ceil:3.2,tie:[1,1],prof:[[0,35.7],[54,33.6],[62.7,31.6]]},
   {name:'Guimbarda',re:/^(Pasillo Guimbarda|Pasillo de Santo Domingo|)$/,road:true,p:[[-924.5,-336],[-922.4,-312.6],[-922,-307],[-909.8,-232.5],[-905.4,-163],[-905.9,-134.6]],w:3.9,ceil:4.2,tie:[1,1],prof:[[0,7],[27,3.6],[33,3.4],[42,3.1],[68,.1],[170,0],[202.8,3.7]]},
   {name:'Cañaveral',re:/Cañaveral|Plazuela Virgen/,road:true,p:[[-922.2,-311],[-924.5,-291.1],[-926.3,-272.5]],w:2.9,ceil:4.2,tie:[0,1],prof:[[0,3.7],[8,3.5],[20,3.5],[38.7,5]]}];
-for(const B of BORES){B.s=[0];B.len=0;for(let i=1;i<B.p.length;i++)B.s.push(B.len+=Math.hypot(B.p[i][0]-B.p[i-1][0],B.p[i][1]-B.p[i-1][1]));B.R=B.w+8.6}
+function measure(B){B.s=[0];B.len=0;for(let i=1;i<B.p.length;i++)B.s.push(B.len+=Math.hypot(B.p[i][0]-B.p[i-1][0],B.p[i][1]-B.p[i-1][1]));B.R=B.w+8.6}
+for(const B of BORES)measure(B);
 const TUN=BORES[0];TUN.R=14;
+/* ---------- the Guadalmedina ----------
+   river.json gives the banks and the bed every 6 m from north to south (tools/world/river.py). The river is one more passage, as wide as the bed: the grid is
+   lowered to the bed, and the surface of height.bin, where it is filled in up to its banks, is the level of the streets and of the bridges (DK).
+   The ramps down (RAMPS) are passages of their own inside it: solid earth below, open above. */
+let RIVER=null,RIV=null;const RAMPS=[],DK=[],CROWN=1;   // CROWN: how thick a bridge is
+const RWEIR=526,RLOW=-1.15;   // south of the weir the bed is under water; how high that stands
+const rAt=(a,z)=>{const t=clamp((z-RIVER.z0)/RIVER.step,0,a.length-1.001),i=t|0;return a[i]+(a[i+1]-a[i])*(t-i)},rW=z=>rAt(RIVER.w,z),rE=z=>rAt(RIVER.e,z),rF=z=>rAt(RIVER.f,z);
+const inRiver=(x,z,m=0)=>!!RIVER&&x>-1020&&x<-850&&x>rW(z)-m&&x<rE(z)+m;
+function riverData(r){RIVER=r;RIV={name:'Guadalmedina',river:true,re:/(?!)/,w:18,len:(r.w.length-1)*r.step,ceil:0,R:0,prof:[[0,0]],p:[],a:1e9,b:-1e9};for(let i=0;i<r.w.length;i+=8){const z=r.z0+i*r.step;RIV.p.push([(r.w[i]+r.e[i])/2,z])}BORES.push(RIV);
+  for(const [name,ax,az,bx,bz,hw] of r.decks){const L=Math.hypot(bx-ax,bz-az),ux=(bx-ax)/L,uz=(bz-az)/L;DK.push({name,ax,az,ux,uz,L,hw,z0:Math.min(az,bz)-hw-5,z1:Math.max(az,bz)+hw+5})}}
+// the bridge over (or under) a place, and how far along it and to the side
+function deckAt(x,z,m=0){if(x<-1020||x>-850)return null;for(const D of DK){if(z<D.z0||z>D.z1)continue;const t=(x-D.ax)*D.ux+(z-D.az)*D.uz;if(t<-5||t>D.L+5)continue;if(Math.abs((x-D.ax)*-D.uz+(z-D.az)*D.ux)<D.hw+m)return D}return null}
+// a ramp: side of the river, middle of its landing, which way it goes down (1 south). 7 m level beside the street, then 13%
+function makeRamps(){if(!RIVER)return;for(const [side,zc,dir] of RIVER.ramps){const k=side==='w'?1:-1,b=side==='w'?rW:rE,w=2.1,at=s=>{const z=zc+dir*(s-3.5);return[b(z)+k*(w+.15),z]},top=(()=>{const q=at(3.5);return H(q[0]-k*(w+.6),q[1],HG.hill)})();let L=10;while(top-L*.13>rF(zc+dir*(3.5+L)))L+=.5;
+    const B={name:'ramp '+side+zc,ramp:true,side:k,dir,zc,re:/(?!)/,w,ceil:0,R:0,a:1e9,b:-1e9,p:[],prof:[[0,top],[7,top],[7+L,rF(zc+dir*(3.5+L))+.02]]};for(let s=0;s<7+L;s+=6)B.p.push(at(s));B.p.push(at(7+L));measure(B);BORES.push(B);RAMPS.push(B)}}
+const onRamp=(x,z)=>{for(const B of RAMPS){const q=inBore(B,x,z);if(q&&q[0]>=0&&q[0]<=B.len&&Math.abs(q[1])<=B.w+.05)return true}return false};   // below a ramp there is earth, not bed
+// points to walk by: down the bed, down the ramps, and over the footbridges that the street map leaves out
+const RN=new Map();
+function riverNodes(){if(!RIV)return;const n0=NX.length,add=(x,z,k)=>{const i=NX.length;NX.push(x);NZ.push(z);ADJ.push([]);RN.set(i,k);return i},link=(a,b)=>{if(!ADJ[a].includes(b)){ADJ[a]=[...ADJ[a],b];ADJ[b]=[...ADJ[b],a]}},near=(x,z,m,n,f)=>{const o=[];for(let i=0;i<n0;i++){const d=Math.hypot(NX[i]-x,NZ[i]-z);if(d<m&&f(i))o.push([d,i])}return o.sort((a,b)=>a[0]-b[0]).slice(0,n).map(q=>q[1])},kr=BORES.indexOf(RIV)+1;
+  const bed=[];for(let z=-704;z<RWEIR-4;z+=12){const i=add((rW(z)+rE(z))/2+Math.sin(z*.03)*3,z,kr);if(bed.length)link(bed[bed.length-1],i);bed.push(i)}
+  for(const B of RAMPS){const k=BORES.indexOf(B)+1;let l=-1;for(let s=3.5;s<B.len-1;s+=8){const q=boreAt(B,s,0),i=add(q[0],q[1],k);if(l>=0)link(l,i);else for(const n of near(q[0],q[1],20,2,n=>(NX[n]-q[0])*B.side<0&&!inRiver(NX[n],NZ[n],.5)))link(i,n);l=i}
+    const e=boreAt(B,B.len,0),z=e[1]+B.dir*3,i=add(e[0]+B.side,z,kr);link(l,i);for(const n of bed.slice().sort((a,b)=>Math.abs(NZ[a]-z-B.dir*6)-Math.abs(NZ[b]-z-B.dir*6)).slice(0,2))link(i,n)}
+  for(const D of DK){let has=false;for(let i=0;i<n0;i++)if(inRiver(NX[i],NZ[i])&&deckAt(NX[i],NZ[i])===D)has=true;if(has)continue;let l=-1;const n=Math.ceil((D.L+3)/10);for(let j=0;j<=n;j++){const t=-1.5+(D.L+3)*j/n,i=add(D.ax+D.ux*t,D.az+D.uz*t,0);if(l>=0)link(l,i);if(!j||j===n)for(const q of near(NX[i],NZ[i],26,2,q=>!inRiver(NX[q],NZ[q],.5)&&(NX[q]-NX[i])*(j?1:-1)>-4))link(i,q);l=i}}}
 // where x,z is along a passage (metres) and how far to the side (to the right is positive)
-function inBore(B,x,z){let b=null,bd=900;const P=B.p,S=B.s,n=P.length;for(let i=0;i+1<n;i++){const [ax,az]=P[i],[bx,bz]=P[i+1],L=S[i+1]-S[i],ux=(bx-ax)/L,uz=(bz-az)/L,t=(x-ax)*ux+(z-az)*uz,q=clamp(t,i?0:-20,i+2<n?L:L+20),d=(x-ax-ux*q)**2+(z-az-uz*q)**2;if(d<bd){bd=d;b=[S[i]+q,(x-ax)*-uz+(z-az)*ux]}}return b}
-function boreAt(B,s,d){let i=0;while(i+2<B.p.length&&s>B.s[i+1])i++;const [ax,az]=B.p[i],[bx,bz]=B.p[i+1],L=B.s[i+1]-B.s[i],ux=(bx-ax)/L,uz=(bz-az)/L,t=s-B.s[i];return[ax+ux*t-uz*d,az+uz*t+ux*d]}
+function inBore(B,x,z){if(B.river){if(x<-1020||x>-850)return null;const a=rW(z),e=rE(z);return[z-RIVER.z0,((a+e)/2-x)/(e-a)*2*B.w]}const k=B.near;if(k&&(x<k[0]||x>k[1]||z<k[2]||z>k[3]))return null;let b=null,bd=900;const P=B.p,S=B.s,n=P.length;for(let i=0;i+1<n;i++){const [ax,az]=P[i],[bx,bz]=P[i+1],L=S[i+1]-S[i],ux=(bx-ax)/L,uz=(bz-az)/L,t=(x-ax)*ux+(z-az)*uz,q=clamp(t,i?0:-20,i+2<n?L:L+20),d=(x-ax-ux*q)**2+(z-az-uz*q)**2;if(d<bd){bd=d;b=[S[i]+q,(x-ax)*-uz+(z-az)*ux]}}return b}
+function boreAt(B,s,d){if(B.river){const z=RIVER.z0+s,a=rW(z),e=rE(z);return[(a+e)/2-d*(e-a)/2/B.w,z]}let i=0;while(i+2<B.p.length&&s>B.s[i+1])i++;const [ax,az]=B.p[i],[bx,bz]=B.p[i+1],L=B.s[i+1]-B.s[i],ux=(bx-ax)/L,uz=(bz-az)/L,t=s-B.s[i];return[ax+ux*t-uz*d,az+uz*t+ux*d]}
 const tunnelAt=(s,d)=>boreAt(TUN,s,d);
-function floorOf(B,s){const P=B.prof;if(s<=P[0][0])return P[0][1];for(let i=1;i<P.length;i++)if(s<=P[i][0])return mix(P[i-1][1],P[i][1],(s-P[i-1][0])/(P[i][0]-P[i-1][0]));return P[P.length-1][1]}
+function floorOf(B,s){if(B.river)return rF(RIVER.z0+s);const P=B.prof;if(s<=P[0][0])return P[0][1];for(let i=1;i<P.length;i++)if(s<=P[i][0])return mix(P[i-1][1],P[i][1],(s-P[i-1][0])/(P[i][0]-P[i-1][0]));return P[P.length-1][1]}
 let LVF=null;   // cells of the grid where there is more than one surface
 const lvf=(x,z)=>{if(!LVF)return 0;const i=Math.floor((x-HG.x0)/HG.s),j=Math.floor((z-HG.z0)/HG.s);return i<0||j<0||i>=HG.nx||j>=HG.nz?0:LVF[j*HG.nx+i]};
-function cutBores(){HG.d=HG.hill.slice();
+function cutBores(){HG.d=HG.hill.slice();makeRamps();for(const B of BORES)if(!B.river){const X=B.p.map(q=>q[0]),Z=B.p.map(q=>q[1]);B.near=[Math.min(...X)-31,Math.max(...X)+31,Math.min(...Z)-31,Math.max(...Z)+31]}   // nothing further away than this is beside it
   for(const B of BORES)if(B.tie)for(const e of[0,1])if(B.tie[e]){const k=e?B.prof.length-1:0,q=boreAt(B,e?B.len:0,0);B.prof[k]=[e?B.len:0,H(q[0],q[1],HG.hill)]}   // it comes out level with the street
-  for(const B of BORES)for(let j=0;j<HG.nz;j++)for(let i=0;i<HG.nx;i++){const q=inBore(B,HG.x0+i*HG.s,HG.z0+j*HG.s);if(!q||q[0]<-3||q[0]>B.len+3||Math.abs(q[1])>=B.R)continue;const k=j*HG.nx+i,f=floorOf(B,q[0]);HG.d[k]=B===TUN?f:Math.min(HG.d[k],f-.4)}
-  for(const B of BORES){const over=s=>{const q=boreAt(B,s,0);return H(q[0],q[1],HG.hill)-floorOf(B,s)},h=B.open?7.5:B.ceil+.3;let a=0,b=B.len;while(a<b&&over(a)<h)a+=.5;while(b>a&&over(b)<h)b-=.5;B.a=a;B.b=b}
+  if(RIV)for(let j=0;j<HG.nz;j++)for(let i=0;i<HG.nx;i++){const x=HG.x0+i*HG.s,z=HG.z0+j*HG.s;if(inRiver(x,z,6.2))HG.d[j*HG.nx+i]=rF(z)-.25}
+  for(const B of BORES)if(!B.river&&!B.ramp)for(let j=0;j<HG.nz;j++)for(let i=0;i<HG.nx;i++){const q=inBore(B,HG.x0+i*HG.s,HG.z0+j*HG.s);if(!q||q[0]<-3||q[0]>B.len+3||Math.abs(q[1])>=B.R)continue;const k=j*HG.nx+i,f=floorOf(B,q[0]);HG.d[k]=B===TUN?f:Math.min(HG.d[k],f-.4)}
+  for(const B of BORES)if(!B.river&&!B.ramp){const over=s=>{const q=boreAt(B,s,0);return H(q[0],q[1],HG.hill)-floorOf(B,s)},h=B.open?7.5:B.ceil+.3;let a=0,b=B.len;while(a<b&&over(a)<h)a+=.5;while(b>a&&over(b)<h)b-=.5;B.a=a;B.b=b}
   LVF=new Uint8Array(HG.nx*HG.nz);for(let j=0;j+1<HG.nz;j++)for(let i=0;i+1<HG.nx;i++){const k=j*HG.nx+i;let f=0;for(const c of[k,k+1,k+HG.nx,k+HG.nx+1])if(HG.hill[c]-HG.d[c]>.01)f=1;
-      const x=HG.x0+(i+.5)*HG.s,z=HG.z0+(j+.5)*HG.s;for(const B of BORES){const q=inBore(B,x,z);if(q&&q[0]>-6&&q[0]<B.len+6&&Math.abs(q[1])<B.w+5)f=1}LVF[k]=f}}
+      const x=HG.x0+(i+.5)*HG.s,z=HG.z0+(j+.5)*HG.s;if(inRiver(x,z,4))f=1;else for(const B of BORES){const q=B.river?null:inBore(B,x,z);if(q&&q[0]>-6&&q[0]<B.len+6&&Math.abs(q[1])<B.w+5)f=1}LVF[k]=f}}
 // the passage whose open cutting x,z is in
-function trench(x,z,m=0){if(!lvf(x,z))return null;for(const B of BORES){if(B.open)continue;const q=inBore(B,x,z);if(q&&Math.abs(q[1])<B.w+m&&(q[0]>0&&q[0]<B.a||q[0]>B.b&&q[0]<B.len))return B}return null}
+function trench(x,z,m=0){if(!lvf(x,z))return null;for(const B of BORES){if(B.open||B.ramp)continue;if(B.river){if(inRiver(x,z,m)&&!deckAt(x,z))return B;continue}const q=inBore(B,x,z);if(q&&Math.abs(q[1])<B.w+m&&(q[0]>0&&q[0]<B.a||q[0]>B.b&&q[0]<B.len))return B}return null}
 const mouth=(x,z)=>{const q=inBore(TUN,x,z);return!!q&&Math.abs(q[1])<24&&(q[0]<TUN.a-.6||q[0]>TUN.b+.6)};
 // the top, and how far it is above the grid
 function topAt(x,z){const h=H(x,z);if(!lvf(x,z))return h;const t=H(x,z,HG.hill);return t-h<.01||mouth(x,z)?h:t}
 const onHill=(x,z)=>lvf(x,z)?topAt(x,z)-H(x,z):0;
 let SU=0;   // after surf(): the passage that surface belongs to
 function surf(x,z,g){SU=0;if(!lvf(x,z))return H(x,z);let b=NaN,bd=1e9;if(!trench(x,z)){b=topAt(x,z);bd=g===undefined?1e8:Math.abs(b-g)}
-  for(let i=0;i<BORES.length;i++){const B=BORES[i],q=inBore(B,x,z);if(!q||q[0]<0||q[0]>B.len||Math.abs(q[1])>B.w+.3)continue;const f=floorOf(B,q[0]),d=g===undefined?i:Math.abs(f-g);if(d<bd){bd=d;b=f;SU=i+1}}
+  for(let i=0;i<BORES.length;i++){const B=BORES[i],q=inBore(B,x,z);if(!q||q[0]<0||q[0]>B.len||Math.abs(q[1])>B.w+.3||B.river&&onRamp(x,z))continue;const f=floorOf(B,q[0]),d=g===undefined?B.river||B.ramp?2e8:i:Math.abs(f-g);if(d<bd){bd=d;b=f;SU=i+1}}
   return b===b?b:topAt(x,z)}
 const yoOf=(g,d)=>SU?d>1?ABS+g:d:d>.01?TOP:d;
 function relevel(e){const x=e.x,z=e.z;if(!lvf(x,z)){e.gy=H(x,z);e.dy=e.yo=0;e.un=0}else{const far=e._x===undefined||(x-e._x)**2+(z-e._z)**2>64;e.gy=surf(x,z,far&&!e._h?undefined:e.gy);e.un=SU;e.dy=e.gy-H(x,z);e.yo=yoOf(e.gy,e.dy)}e._h=false;e._x=x;e._z=z;return e}
 const yoAt=(x,z)=>{if(!lvf(x,z))return 0;const g=surf(x,z,P.gy);return yoOf(g,g-H(x,z))},sameLv=(a,b)=>a.gy===undefined||b.gy===undefined||Math.abs(a.gy-b.gy)<3.5;
 // is a point inside the earth? y is a height above the quays
-function solid(x,y,z){if(!lvf(x,z))return y<H(x,z);for(const B of BORES){const q=inBore(B,x,z);if(!q||q[0]<0||q[0]>B.len||Math.abs(q[1])>B.w)continue;const f=floorOf(B,q[0]),cov=q[0]>=B.a&&q[0]<=B.b;if(y>=f-.05&&(!cov||y<f+B.ceil+.1))return false}return y<topAt(x,z)-.05}
+function solid(x,y,z){if(!lvf(x,z))return y<H(x,z);for(const B of RAMPS){const q=inBore(B,x,z);if(q&&q[0]>0&&q[0]<B.len&&Math.abs(q[1])<B.w&&y<floorOf(B,q[0])-.05)return true}for(const B of BORES){if(B.ramp)continue;if(B.river){if(inRiver(x,z)&&y>=rF(z)-.05&&(!deckAt(x,z)||y<topAt(x,z)-CROWN))return false;continue}const q=inBore(B,x,z);if(!q||q[0]<0||q[0]>B.len||Math.abs(q[1])>B.w)continue;const f=floorOf(B,q[0]),cov=q[0]>=B.a&&q[0]<=B.b;if(y>=f-.05&&(!cov||y<f+B.ceil+.1))return false}return y<topAt(x,z)-.05}
 const lvNear=(x,z)=>{if(LVF)for(const B of BORES){B.box=B.box||[Math.min(...B.p.map(q=>q[0]))-45,Math.max(...B.p.map(q=>q[0]))+45,Math.min(...B.p.map(q=>q[1]))-45,Math.max(...B.p.map(q=>q[1]))+45];const b=B.box;if(x>b[0]&&x<b[1]&&z>b[2]&&z<b[3])return true}return false};
 const NY=[],NU=[],CUTS=[];   // the height and the passage of every point people walk by
 function levelNodes(){for(let i=0;i<NX.length;i++){NY.push(topAt(NX[i],NZ[i]));NU.push(0)}
   const near=[];for(let i=0;i<NX.length;i++)if(lvf(NX[i],NZ[i]))near.push(i);
   const join=(i,k)=>{if(i!==k&&!ADJ[i].includes(k)){ADJ[i]=[...ADJ[i],k];ADJ[k]=[...ADJ[k],i]}},close=(i,m,f)=>{let b=-1,bd=m*m;for(const k of near){if(k===i||!f(k))continue;const d=(NX[k]-NX[i])**2+(NZ[k]-NZ[i])**2;if(d<bd){bd=d;b=k}}if(b>=0)join(i,b)},far=(i,k)=>NU[k]!==NU[i]&&Math.abs(NY[k]-NY[i])>1+.45*Math.hypot(NX[k]-NX[i],NZ[k]-NZ[i]);
   for(const s of roadSegs){const B=boreOf(s);if(!B)continue;const k=BORES.indexOf(B)+1,ex=s[2]-s[0],ez=s[3]-s[1],l2=ex*ex+ez*ez;for(const i of near){const t=clamp(((NX[i]-s[0])*ex+(NZ[i]-s[1])*ez)/l2,0,1);if((NX[i]-s[0]-ex*t)**2+(NZ[i]-s[1]-ez*t)**2>.6)continue;const q=inBore(B,NX[i],NZ[i]);if(q&&q[0]>=0&&q[0]<=B.len&&Math.abs(q[1])<B.w&&!NU[i]){NU[i]=k;NY[i]=floorOf(B,q[0])}}}
+  for(const [i,k] of RN)if(k){NU[i]=k;NY[i]=floorOf(BORES[k-1],inBore(BORES[k-1],NX[i],NZ[i])[0])}
   // the corner of a street above that happens to lie on the line of the passage
-  for(const i of near.filter(i=>NU[i]&&ADJ[i].length&&ADJ[i].every(k=>far(i,k)))){NU[i]=0;NY[i]=topAt(NX[i],NZ[i]);close(i,5,k=>NU[k]!==1&&Math.abs(NY[k]-NY[i])<2)}
+  for(const i of near.filter(i=>NU[i]&&!RN.has(i)&&ADJ[i].length&&ADJ[i].every(k=>far(i,k)))){NU[i]=0;NY[i]=topAt(NX[i],NZ[i]);close(i,5,k=>NU[k]!==1&&Math.abs(NY[k]-NY[i])<2)}
   // a pavement that runs down into the open cutting
   for(const i of near){const B=NU[i]?null:trench(NX[i],NZ[i]);if(!B)continue;const k=BORES.indexOf(B)+1;NU[i]=k;NY[i]=floorOf(B,inBore(B,NX[i],NZ[i])[0]);close(i,14,j=>NU[j]===k)}
   // a street that crosses over a passage shared a point with it: now it goes straight across
@@ -240,7 +266,7 @@ function levelNodes(){for(let i=0;i<NX.length;i++){NY.push(topAt(NX[i],NZ[i]));N
 function boreOf(s){if(s.bore!==undefined)return s.bore;s.bore=null;if(LVF)for(const B of BORES){if(!B.re.test(W.names[s[4]]||'')||B.road&&!(s[5]>0))continue;const a=inBore(B,s[0],s[1]),b=inBore(B,s[2],s[3]),m=inBore(B,(s[0]+s[2])/2,(s[1]+s[3])/2);if(a&&b&&m&&Math.max(Math.abs(m[1]),Math.min(Math.abs(a[1]),Math.abs(b[1])))<1.6&&m[0]>0&&m[0]<B.len){s.bore=B;break}}return s.bore}
 const inBoreY=(B,x,z)=>{const q=inBore(B,x,z);return floorOf(B,q?q[0]:0)-H(x,z)};
 // does a piece of lawn or street hang over a cutting or down in front of a tunnel mouth?
-const hangs=vs=>{if(!LVF||!vs.some(v=>lvf(v[0],v[1])))return false;const c=[vs.reduce((a,v)=>a+v[0],0)/vs.length,vs.reduce((a,v)=>a+v[1],0)/vs.length];if([...vs,c].some(v=>trench(v[0],v[1],.1)))return true;return vs.some(v=>onHill(v[0],v[1])>1)&&vs.some(v=>onHill(v[0],v[1])===0&&H(v[0],v[1],HG.hill)-H(v[0],v[1])>1)};
+const hangs=vs=>{if(!LVF||!vs.some(v=>lvf(v[0],v[1])))return false;const c=[vs.reduce((a,v)=>a+v[0],0)/vs.length,vs.reduce((a,v)=>a+v[1],0)/vs.length];if([...vs,c].some(v=>trench(v[0],v[1],.1)))return true;if(RIVER&&vs.some((v,i)=>{const q=vs[(i+1)%vs.length];return Math.abs(v[0]-q[0])>6&&[.25,.5,.75].some(t=>trench(mix(v[0],q[0],t),mix(v[1],q[1],t)))}))return true;return vs.some(v=>onHill(v[0],v[1])>1)&&vs.some(v=>onHill(v[0],v[1])===0&&H(v[0],v[1],HG.hill)-H(v[0],v[1])>1)};
 // Trees, palms and lamp posts are a fifth of all there is to draw and never move: their height goes into the matrix when they are placed (ground), and their material says so (fixed)
 const fixed=m=>{m.defines={...m.defines,HBAKED:''};return m},ground=(x,z)=>HG.d?topAt(x,z):0;
 // takes the slope out of the vertices i0..i1 of a list x,y,z: after the lift they stand as on flat ground of height h
@@ -520,6 +546,7 @@ function buildTextures(){
   {const grH=new Float32Array(S*S);TX.grass=texFrom(S,(x,y,i)=>{const b=fine[i],v=.6+.8*(b-.5)+.5*(n3[i]-.5)+.5*(n2[i]-.5),dry=sstep(.58,.74,n1[i]);grH[i]=b*.7+n3[i]*.5;return[clamp((62+dry*50)*v+10,0,255),clamp((118+dry*18)*v+12,0,255),clamp((40+dry*10)*v+6,0,255)]},true);TX.grassN=normalFrom(S,grH,3)}
   {// scanned surfaces replace the generated ones as soon as they arrive
    const tl=new THREE.TextureLoader(),sw=(t,u)=>tl.load(u,x=>{t.image=x.image;t.needsUpdate=true});sw(TX.asph,'models/tx_asph.jpg');sw(TX.asphN,'models/tx_asphn.jpg');sw(TX.grass,'models/tx_grass.jpg');sw(TX.grassN,'models/tx_grassn.jpg');sw(TX.ped,'models/tx_ped.jpg');sw(TX.pedN,'models/tx_pedn.jpg');sw(TX.pav,'models/tx_pav.jpg');sw(TX.pavN,'models/tx_pavn.jpg')}
+  {const eH=new Float32Array(S*S);TX.earth=texFrom(S,(x,y,i)=>{const st=hash(i*.71)>.985?34:0,pat=sstep(.5,.72,n1[i]),v=.78+.5*(fine[i]-.5)+.55*(n3[i]-.5)+.3*(n2[i]-.5);eH[i]=n3[i]*.5+fine[i]*.3+(st?.5:0);return[clamp((158+pat*18)*v+st,0,255),clamp((128+pat*20)*v+st,0,255),clamp((88+pat*22)*v+st,0,255)]},true);TX.earthN=normalFrom(S,eH,2.2)}   // the dry bed of the river: dusty earth with pebbles
   const plH=new Float32Array(S*S);for(let i=0;i<plH.length;i++)plH[i]=n3[i]*.6+fine[i]*.25+n2[i]*.4;TX.plasterN=normalFrom(S,plH,1.1);new THREE.TextureLoader().load('models/tx_plastern.jpg',x=>{TX.plasterN.image=x.image;TX.plasterN.needsUpdate=true});
   const wH=new Float32Array(S*S);for(let i=0;i<wH.length;i++)wH[i]=n2[i]+n3[i]*.4;TX.waterN=normalFrom(S,wH,2.6);
   {const c=document.createElement('canvas');c.width=128;c.height=128;const x=c.getContext('2d');x.clearRect(0,0,128,128);x.fillStyle='#17181a';
@@ -788,7 +815,7 @@ function buildStatic(){
   const mk1=(o,mat)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(o.p,3));if(o.c)g.setAttribute('color',new THREE.Float32BufferAttribute(o.c,3));if(o.u)g.setAttribute('uv',new THREE.Float32BufferAttribute(o.u,2));
     const N=new Float32Array(o.p.length);for(let i=1;i<N.length;i+=3)N[i]=1;g.setAttribute('normal',new THREE.BufferAttribute(N,3));const m=new THREE.Mesh(g,mat);m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m);RHIDE.push(m);return m};
   mk(A,asphMat);mk(Pd,pedMat);mk(F,flatMat);const grassM=lit(new THREE.MeshStandardMaterial({map:TX.grass,normalMap:TX.grassN,normalScale:new THREE.Vector2(1.3,1.3),roughness:1,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));mk(Gr,grassM);
-  const Wt={p:[],u:[]};for(const w of W.w){let h=0;for(let i=0;i<w.length;i+=2)h+=H(w[i],w[i+1])*2/w.length;poly(w,.08,null,Wt,h)}for(const w of W.sea)poly(w,.08,null,Wt,0);mk(Wt,waterMat);
+  const Wt={p:[],u:[]};for(const w of W.w){if(inRiver(w[0],w[1],12))continue;let h=0;for(let i=0;i<w.length;i+=2)h+=H(w[i],w[i+1])*2/w.length;poly(w,.08,null,Wt,h)}for(const w of W.sea)poly(w,.08,null,Wt,0);mk(Wt,waterMat);
   {// the cathedral's west front on Plaza del Obispo, from written descriptions: two storeys and three bays between paired columns, deep round arches, the finished north tower (84 m) and the stump of the south one
     const C={pos:[],nor:[],col:[]},PT=[],st=[.8,.73,.6],st2=[.7,.63,.5],dk=[.045,.04,.035],wd=[.2,.12,.07],pk=[.56,.36,.33],ir=[.05,.05,.055];
     const bx=(cx,cy,cz,hx,hy,hz,c)=>obox(C,cx,cy,cz,0,1,-1,0,hz,hx,hy,c||st),cyl=(x,y,z,r,h,c,n=10,r2)=>PT.push([new THREE.CylinderGeometry(r2===undefined?r:r2,r,h,n),TM(x,y,z),c||st]);
@@ -1276,8 +1303,8 @@ function buildStops(){const Z=TOUCH?.5:1,c=document.createElement('canvas'),CW=c
     if(s.sh){for(const k of[-1,1]){q(1.93+k*.056,1.3,-.05,k>0?nz:Zd,1,1.6,post,.42);q(-1.93+k*.03,1.35,.52,k>0?nz:Zd,.3,1.75,cell(s.i),.5)}q(0,2.56,.795,X,2.9,.24,name(s.i),.6);q(0,2.56,.765,[-X[0],-X[1]],2.9,.24,name(s.i),.6);
       s.pv=G.length;for(const a of[-1.25,0,1.25])G.push([UBOX,TM(...at(a,1.25,-.62),s.yaw,1.2,1.85,.02),[.03,.05,.055]])}
     else for(const k of[-1,1])q(k*.076,1.42,0,k>0?nz:Zd,.4,2.34,cell(s.i),.5)}
-  const sm=new THREE.Mesh(uvGeo(o),new THREE.MeshBasicMaterial({map:tx,vertexColors:true}));scene.add(sm);STOPG={sm,gl:null};
-  if(G.length){const g=new THREE.Mesh(toGeo(mergeGeo(G)),BUSG.sgm);g.renderOrder=2;scene.add(g);STOPG.gl=g;STOPG.p0=g.geometry.attributes.position.array.slice()}}
+  const sm=new THREE.Mesh(onTop(uvGeo(o)),new THREE.MeshBasicMaterial({map:tx,vertexColors:true}));scene.add(sm);STOPG={sm,gl:null};
+  if(G.length){const g=new THREE.Mesh(onTop(toGeo(mergeGeo(G))),BUSG.sgm);g.renderOrder=2;scene.add(g);STOPG.gl=g;STOPG.p0=g.geometry.attributes.position.array.slice()}}
 function stopTile(t,statics,LT,FP){for(const s of TR&&TR.by.get(t.k)||[]){const M=TM(s.x,0,s.z,s.yaw),B=(x,y,z,sx,sy,sz,c,rx=0)=>FP.push([UBOX,M.clone().multiply(TM(x,y,z,0,sx,sy,sz,rx)),c]),st=[.34,.35,.37],bl=[.02,.08,.36],at=(a,b)=>[s.x+Math.cos(s.yaw)*a+Math.sin(s.yaw)*b,s.z-Math.sin(s.yaw)*a+Math.cos(s.yaw)*b];
     if(!s.sh){B(0,.14,0,.17,.28,.44,st);B(0,1.45,0,.14,2.4,.44,bl);B(0,2.68,0,.16,.06,.46,st);statics(s.x,s.z,.28);const l=at(.8,.3);LT(l[0],l[1],4,[150,180,255],{a:.35});s.panes=null;continue}
     for(const x of[-1.93,1.93])FP.push([new THREE.CylinderGeometry(.055,.055,2.5,8),M.clone().multiply(TM(x,1.25,-.62)),st]);FP.push([new THREE.CylinderGeometry(.05,.05,3.9,8),M.clone().multiply(new THREE.Matrix4().makeRotationZ(Math.PI/2).setPosition(0,2.42,-.55)),st]);
@@ -1333,10 +1360,65 @@ function updRide(dt){if(!SCM)return;if(P.dn>0){P.dn+=dt;const k=Math.exp(-4*dt);
   if(SND.engine&&SND.engine.length){SND.hum=SND.engine;const v=P.sc?Math.abs(P.sc.v):0;loop('hum',v>.3?.012+v*.004:0,1.5+v*.16,500+v*90)}}
 /* ---------- the passages: walls, vaults, mouths, and the top over them ---------- */
 function levelMesh(root,h){root.updateWorldMatrix(true,true);const v=new THREE.Vector3(),inv=new THREE.Matrix4();root.traverse(o=>{if(!o.geometry||o.isInstancedMesh)return;const g=o.geometry=o.geometry.clone(),p=g.attributes.position;inv.copy(o.matrixWorld).invert();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);v.y+=h-H(v.x,v.z);v.applyMatrix4(inv);p.setXYZ(i,v.x,v.y,v.z)}p.needsUpdate=true;g.boundingSphere=null})}
+// the bed, the banks, the bridges and the ramps of the Guadalmedina. C: solid things, E: things that glow
+const RLT=[];
+function buildRiver(C,E){const V=(x,z,y)=>[x,y-H(x,z),z],hill=(x,z)=>H(x,z,HG.hill),conc=[.5,.48,.44],low=[.33,.31,.28],cap=[.8,.79,.75],dark=[.2,.19,.18],pave=[.62,.59,.53],iron=[.66,.68,.68];
+  const quad=(o,A,B,D,F,n,c)=>{for(const q of[A,B,D,A,D,F]){o.pos.push(...q);o.nor.push(...n);o.col.push(...c)}};
+  // a bar between two points given with their real height
+  const bar=(a,b,w,h,c,o=C)=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])||1,hl=Math.hypot(b[0]-a[0],b[2]-a[2]),sx=hl>.01?-(b[2]-a[2])/hl:1,sz=hl>.01?(b[0]-a[0])/hl:0,ux=(b[0]-a[0])/l,uy=(b[1]-a[1])/l,uz=(b[2]-a[2])/l,tx=uy*sz,ty=uz*sx-ux*sz,tz=-uy*sx,P=(p,i,j)=>V(p[0]+sx*w*i+tx*h*j,p[2]+sz*w*i+tz*h*j,p[1]+ty*h*j),F=(i,j,k,m,n)=>quad(o,P(a,i,j),P(b,i,j),P(b,k,m),P(a,k,m),n,c);F(-1,-1,-1,1,[-sx,0,-sz]);F(1,-1,1,1,[sx,0,sz]);F(-1,1,1,1,[tx,Math.abs(ty)||1,tz]);F(-1,-1,1,-1,[-tx,-Math.abs(ty)||-1,-tz]);quad(o,P(a,-1,-1),P(a,1,-1),P(a,1,1),P(a,-1,1),[-ux,-uy,-uz],c);quad(o,P(b,-1,-1),P(b,1,-1),P(b,1,1),P(b,-1,1),[ux,uy,uz],c)};
+  // ---- banks: a wall with a low white parapet. Open at the ramps, and only up to the bridge below one
+  for(const side of[-1,1]){const X=z=>side<0?rW(z):rE(z),kind=z=>deckAt(X(z)+side*.1,z)?1:RAMPS.some(B=>B.side===-side&&Math.abs(z-B.zc)<3.2)?2:0;let z=-720,k=kind(z);
+    while(z<719.9){let e=z;while(e<719.9&&(e===z||(e+720)%6>.01)&&kind(e+.25)===k)e+=.5;if(e===z)e+=.5;const x0=X(z),x1=X(e),f0=rF(z)-.4,f1=rF(e)-.4,h0=hill(x0+side*.3,z),h1=hill(x1+side*.3,e),n=[-side,0,0],t=.32*side,sh=.9+.16*hash(Math.round(z/6)*3.1+side);
+      const c1=conc.map(v=>v*sh),t0=k===1?h0-CROWN+.05:h0+(k?0:.95),t1=k===1?h1-CROWN+.05:h1+(k?0:.95),m0=Math.min(t0,f0+1.3),m1=Math.min(t1,f1+1.3);
+      quad(C,V(x0,z,f0),V(x1,e,f1),V(x1,e,m1),V(x0,z,m0),n,low);if(t0>m0)quad(C,V(x0,z,m0),V(x1,e,m1),V(x1,e,t1),V(x0,z,t0),n,c1);
+      if(!k){quad(C,V(x0,z,h0+.5),V(x1,e,h1+.5),V(x1,e,t1),V(x0,z,t0),[-side*1.0001,0,0],cap);quad(C,V(x0,z,t0),V(x1,e,t1),V(x1+t,e,t1),V(x0+t,z,t0),[0,1,0],cap);quad(C,V(x0+t,z,h0-.4),V(x1+t,e,h1-.4),V(x1+t,e,t1),V(x0+t,z,t0),[side,0,0],cap)}
+      addSeg(x0,z,x1,e,[Math.min(f0,f1)-3,k===1?Math.min(h0,h1)-CROWN-.05:k===2?Math.min(h0,h1)-.5:1e9]);z=e;k=kind(z+.25)}}
+  for(const z of[-716,RWEIR])addSeg(rW(z),z,rE(z),z,[rF(z)-3,hill(rW(z)-2,z)-1]);
+  // ---- the bed: earth in the middle, grass along the walls, a drain with a little water on each side; below the weir the water of the harbour stands in it
+  const Ea={p:[],u:[]},Gr={p:[],u:[]},Wt={p:[],u:[]},flat=(o,A,B,D,F,y,s)=>{for(const q of[A,B,D,A,D,F]){o.p.push(...V(q[0],q[1],y===null?RLOW:rF(q[1])+y));o.u.push(q[0]/s,q[1]/s)}};
+  const gw=z=>5.5+2.2*Math.sin(z*.045)+1.3*Math.sin(z*.17+1),ge=z=>5+2.4*Math.sin(z*.038+2)+1.2*Math.sin(z*.21);
+  for(let z=-720;z<RWEIR;z+=3){const e=Math.min(RWEIR,z+3),c=[z=>rW(z),z=>rW(z)+gw(z),z=>(rW(z)+rE(z))/2,z=>rE(z)-ge(z),z=>rE(z)];for(let i=0;i<4;i++)flat(i===0||i===3?Gr:Ea,[c[i](z),z],[c[i](e),e],[c[i+1](e),e],[c[i+1](z),z],0,i===0||i===3?18:5)}
+  for(let z=RWEIR-1;z<720;z+=6){const e=Math.min(720,z+6);flat(Wt,[rW(z),z],[rW(e),e],[rE(e),e],[rE(z),z],null,18)}
+  {const z=RWEIR,f=rF(z);for(let x=rW(z);x<rE(z)-.1;x+=3){const e=Math.min(rE(z),x+3);bar([x,f+.25,z],[e,f+.25,z],.35,.45,conc)}}
+  for(const D of RIVER.drains){const at=z=>{for(let i=0;i+1<D.length;i++){const [a,p]=D[i],[b,q]=D[i+1];if(z>=Math.min(p,q)&&z<=Math.max(p,q)&&p!==q)return a+(b-a)*(z-p)/(q-p)}return null};
+    for(let z=-312;z<RWEIR-1;z+=6){const e=Math.min(RWEIR-1,z+6),a=at(z),b=at(e);if(a===null||b===null)continue;const s=a<(rW(z)+rE(z))/2?-1:1,lim=(x,z)=>clamp(x,rW(z)+2,rE(z)-2),x0=lim(a,z),x1=lim(b,e);
+      for(const [d0,d1,y,o] of[[-1.3,-.75,.1],[.75,1.3,.1]])quad(C,V(x0+d0,z,rF(z)+y),V(x1+d0,e,rF(e)+y),V(x1+d1,e,rF(e)+y),V(x0+d1,z,rF(z)+y),[0,1,0],pave);flat(Wt,[x0-.75,z],[x1-.75,e],[x1+.75,e],[x0+.75,z],.05,6)}}
+  const mesh=(o,mat)=>{const S=new Map();for(let i=0;i<o.p.length;i+=9){const k=Math.floor(o.p[i+2]/240);let q=S.get(k);if(!q)S.set(k,q={p:[],u:[]});for(let j=0;j<9;j++)q.p.push(o.p[i+j]);for(let j=i/3*2;j<i/3*2+6;j++)q.u.push(o.u[j])}
+    for(const q of S.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(q.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(q.u,2));const N=new Float32Array(q.p.length);for(let i=1;i<N.length;i+=3)N[i]=1;g.setAttribute('normal',new THREE.BufferAttribute(N,3));const m=new THREE.Mesh(g,mat);m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m);RHIDE.push(m)}};
+  mesh(Ea,lit(new THREE.MeshStandardMaterial({map:TX.earth,normalMap:TX.earthN,normalScale:new THREE.Vector2(1.2,1.2),color:new THREE.Color(2.7,2.45,2.1),roughness:1,side:THREE.DoubleSide})));
+  mesh(Gr,lit(new THREE.MeshStandardMaterial({map:TX.grass,normalMap:TX.grassN,normalScale:new THREE.Vector2(1.3,1.3),color:new THREE.Color(1.5,1.35,1),roughness:1,side:THREE.DoubleSide})));mesh(Wt,waterMat);
+  // ---- bridges
+  for(const D of DK){const at=(t,d)=>[D.ax+D.ux*t-D.uz*d,D.az+D.uz*t+D.ux*d],top=(t,d)=>hill(...at(t,d)),foot=D.hw<4,lat=/Alemanes|Trinidad/.test(D.name),st=1.5,inR=(t,d)=>inRiver(...at(t,d),.25),thick=foot?.45:CROWN;
+    for(let t=-3;t<D.L+3;t+=st){const e=t+st;for(let j=0;j<4;j++){const d0=-D.hw+j*D.hw/2,d1=d0+D.hw/2;if(!inR(t+st/2,(d0+d1)/2))continue;const q=(t,d)=>V(...at(t,d),top(t,d)-thick);quad(C,q(t,d0),q(e,d0),q(e,d1),q(t,d1),[0,-1,0],dark)}}
+    for(const g of[-1,1]){const d=g*D.hw,n=[-D.uz*g,0,D.ux*g];let ta=-6,tb=D.L+6;while(ta<tb&&!inR(ta,d))ta+=.1;while(tb>ta&&!inR(tb,d))tb-=.1;const np=Math.max(1,Math.round((tb-ta)/st));   // from bank to bank
+      for(let i=0;i<np;i++){const t=ta+(tb-ta)*i/np,e=ta+(tb-ta)*(i+1)/np;const q=(t,y)=>V(...at(t,d),top(t,d)+y);quad(C,q(t,-thick),q(e,-thick),q(e,.1),q(t,.1),n,lat?iron:cap);const a=at(t,d),b=at(e,d);addSeg(a[0],a[1],b[0],b[1],[top(t,d)-thick-.1,1e9]);
+        const P=(t,y,o=0)=>{const q=at(t,d-g*o);return[q[0],top(t,d)+y,q[1]]};
+        if(lat){bar(P(t,1.32),P(e,1.32),.09,.07,iron);bar(P(t,.05),P(e,.05),.09,.09,iron);bar(P(t,.05),P(t,1.32),.05,.05,iron);const k=i&1;bar(P(t,k?1.3:.08),P(e,k?.08:1.3),.045,.045,iron)}   // a lattice girder on each side
+        else if(foot){bar(P(t,1.02),P(e,1.02),.04,.04,[.2,.21,.22]);bar(P(t,0),P(t,1),.035,.035,[.2,.21,.22]);for(const y of[.3,.65])bar(P(t,y),P(e,y),.015,.015,[.2,.21,.22])}
+        else{bar(P(t,.22,.15),P(e,.22,.15),.16,.22,cap);bar(P(t,.98,.15),P(e,.98,.15),.05,.05,iron);bar(P(t,.4,.15),P(t,.98,.15),.05,.05,iron)}}}
+    // the gates at both ends of Puente de los Alemanes: lattice posts with lanterns, an arch between them and a white board
+    if(/Alemanes/.test(D.name))for(const t of[2.2,D.L-2.2]){const P=(d,y,o=0)=>{const q=at(t+o,d);return[q[0],top(t,0)+y,q[1]]},w=D.hw+.1;
+      for(const g of[-1,1]){for(const o of[-.16,.16])for(const d of[-.16,.16])bar(P(g*w+d,0,o),P(g*w+d,4.1,o),.03,.03,iron);for(let y=0;y<4;y+=.5)for(const o of[-.16,.16]){bar(P(g*w-.16,y,o),P(g*w+.16,y+.5,o),.018,.018,iron);bar(P(g*w+.16,y,o),P(g*w-.16,y+.5,o),.018,.018,iron)}
+        bar(P(g*w,4.1),P(g*w,4.45),.06,.06,iron);bar(P(g*w,4.45),P(g*w,4.9),.15,.15,[3.4,2.5,1.5],E);bar(P(g*w,4.9),P(g*w,5.1),.19,.19,[.2,.21,.22])}
+      const N=10,A=(i,r)=>{const a=Math.PI*i/N;return P(-Math.cos(a)*(w-.1)*r,3.5+Math.sin(a)*1.15*r)};for(let i=0;i<N;i++){bar(A(i,1),A(i+1,1),.05,.04,iron);bar(A(i,.84),A(i+1,.84),.05,.04,iron);bar(A(i,i&1?1:.84),A(i+1,i&1?.84:1),.02,.02,iron)}
+      bar(P(-.75,3.65),P(.75,3.65),.03,.42,[.85,.85,.82]);const q=at(t,0);RLT.push([q[0],q[1],undefined,9])}
+    // pillars, and a lamp below the wide ones
+    if(D.hw>5.5&&!/Aurora/.test(D.name)){const rows=D.hw>8?[.34,.66]:[.5];for(const f of rows){const nc=Math.max(2,Math.round(D.hw*2/6));for(let i=0;i<nc;i++){const d=-D.hw+1.2+(2*D.hw-2.4)*i/(nc-1),q=at(D.L*f,d),y0=rF(q[1])-.4,y1=top(D.L*f,d)-thick+.05,N=8,r=.5;if(!inRiver(...q,-1))continue;
+            for(let k=0;k<N;k++){const a=k/N*6.2832,b=(k+1)/N*6.2832,A=[q[0]+Math.cos(a)*r,q[1]+Math.sin(a)*r],B=[q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r],m=(a+b)/2;quad(C,V(...A,y0),V(...B,y0),V(...B,y1),V(...A,y1),[Math.cos(m),0,Math.sin(m)],conc);if(k%2===0){const c=(k+2)/N*6.2832;addSeg(A[0],A[1],q[0]+Math.cos(c)*r,q[1]+Math.sin(c)*r,[y0-3,y1-.3])}}}
+          const a=at(D.L*f,-D.hw+.6),b=at(D.L*f,D.hw-.6);bar([a[0],top(D.L*f,-D.hw)-thick-.25,a[1]],[b[0],top(D.L*f,D.hw)-thick-.25,b[1]],.55,.3,conc)}}
+    if(D.hw>5.5)for(const d of D.hw>12?[-9,9]:[0]){const q=at(D.L/2,d),y=top(D.L/2,d)-thick-.04,a=at(D.L/2-.9,d),b=at(D.L/2+.9,d);bar([a[0],y,a[1]],[b[0],y,b[1]],.16,.03,[3,2.4,1.5],E);RLT.push([q[0],q[1],rF(q[1]),12])}}
+  // Puente de la Aurora rests on three shallow concrete arches
+  {const D=DK.find(D=>/Aurora/.test(D.name));if(D){const at=(t,d)=>[D.ax+D.ux*t-D.uz*d,D.az+D.uz*t+D.ux*d];for(const d of[-D.hw+.4,0,D.hw-.4])for(let i=0;i<12;i++){const q=i=>{const t=2+(D.L-4)*i/12,p=at(t,d),u=(i/6-1)**2;return[p[0],hill(...p)-CROWN-.15-1.9*u,p[1]]},a=q(i),b=q(i+1);bar(a,b,.3,.2,cap);quad(C,V(a[0],a[2],a[1]),V(b[0],b[2],b[1]),V(b[0],b[2],hill(b[0],b[2])-CROWN),V(a[0],a[2],hill(a[0],a[2])-CROWN),[-D.uz*Math.sign(d||1),0,D.ux*Math.sign(d||1)],conc)}}}
+  // ---- ramps
+  for(const B of RAMPS){const P=(s,d)=>boreAt(B,s,d),f=s=>floorOf(B,s),far=Math.abs(P(3,B.w)[0]-(rW(P(3,0)[1])+rE(P(3,0)[1]))/2)<Math.abs(P(3,-B.w)[0]-(rW(P(3,0)[1])+rE(P(3,0)[1]))/2)?1:-1,nx=B.side,wb=-far*(B.w+.2);   // far: the side towards the middle of the river; wb: up against the bank
+    for(let s=0;s<B.len-.01;s+=1.5){const e=Math.min(B.len,s+1.5),b0=rF(P(s,0)[1])-.3,b1=rF(P(e,0)[1])-.3,q=(s,d,y)=>{const p=P(s,d);return V(p[0],p[1],y)},d=far*B.w,o=far*(B.w+.28),h=s<7?.95:.8;
+      quad(C,q(s,wb,f(s)),q(e,wb,f(e)),q(e,d,f(e)),q(s,d,f(s)),[0,1,0],[.72,.69,.62]);const on=f(s)-b0>.75,h0=on?h:0,h1=on?h:0;
+      quad(C,q(s,o,b0),q(e,o,b1),q(e,o,f(e)+h1),q(s,o,f(s)+h0),[nx,0,0],conc);if(on){quad(C,q(s,d,f(s)),q(e,d,f(e)),q(e,d,f(e)+h1),q(s,d,f(s)+h0),[-nx,0,0],cap);quad(C,q(s,d,f(s)+h0),q(e,d,f(e)+h1),q(e,o,f(e)+h1),q(s,o,f(s)+h0),[0,1,0],cap);const A=P(s,far*(B.w+.14)),Z=P(e,far*(B.w+.14));addSeg(A[0],A[1],Z[0],Z[1],[b0-3,1e9])}}
+    const A=P(0,far*(B.w+.28)),Z=P(0,wb),y=f(0);quad(C,V(...A,rF(A[1])-.3),V(...Z,rF(Z[1])-.3),V(...Z,y+.95),V(...A,y+.95),[0,0,-B.dir],conc);const A2=P(.25,far*(B.w+.28)),Z2=P(.25,wb);quad(C,V(...A2,y),V(...Z2,y),V(...Z2,y+.95),V(...A2,y+.95),[0,0,B.dir],cap);quad(C,V(...A,y+.95),V(...Z,y+.95),V(...Z2,y+.95),V(...A2,y+.95),[0,1,0],cap);addSeg(A[0],A[1],Z[0],Z[1],[rF(A[1])-3,1e9])}}
 function buildBores(){if(!LVF)return;const C={pos:[],nor:[],col:[]},E={pos:[],nor:[],col:[]},wall=[.58,.55,.49],tile=[.42,.44,.44],roof=[.2,.19,.185],stone=[.5,.43,.33],cap=[.56,.49,.39],conc=[.36,.355,.34],pave=[.95,.92,.87],asph=[.5,.5,.51];
   const quad=(o,A,B,D,F,n,c)=>{for(const q of[A,B,D,A,D,F]){o.pos.push(...q);o.nor.push(...n);o.col.push(...c)}};
-  for(const B of BORES){const {a,b,w}=B,V=(s,d,y)=>{const [x,z]=boreAt(B,s,d);return[x,y-H(x,z),z]},fl=s=>floorOf(B,s),dir=(s,d)=>{const p=boreAt(B,s,0),q=boreAt(B,s,d);return[q[0]-p[0],0,q[1]-p[1]]},top=(s,d)=>topAt(...boreAt(B,s,d)),seg=(s0,d0,s1,d1,r)=>{const p=boreAt(B,s0,d0),q=boreAt(B,s1,d1);addSeg(p[0],p[1],q[0],q[1],r)};
-    const free=(s,d)=>{const [x,z]=boreAt(B,s,d);return!BORES.some(O=>{if(O===B||O===TUN||B===TUN)return false;const q=inBore(O,x,z);return q&&q[0]>0&&q[0]<O.len&&Math.abs(q[1])<O.w&&Math.abs(floorOf(O,q[0])-fl(s))<3})};
+  for(const B of BORES){if(B.river||B.ramp)continue;const {a,b,w}=B,V=(s,d,y)=>{const [x,z]=boreAt(B,s,d);return[x,y-H(x,z),z]},fl=s=>floorOf(B,s),dir=(s,d)=>{const p=boreAt(B,s,0),q=boreAt(B,s,d);return[q[0]-p[0],0,q[1]-p[1]]},top=(s,d)=>topAt(...boreAt(B,s,d)),seg=(s0,d0,s1,d1,r)=>{const p=boreAt(B,s0,d0),q=boreAt(B,s1,d1);addSeg(p[0],p[1],q[0],q[1],r)};
+    const free=(s,d)=>{const [x,z]=boreAt(B,s,d);return!BORES.some(O=>{if(O===B||O===TUN||B===TUN||O.river||O.ramp)return false;const q=inBore(O,x,z);return q&&q[0]>0&&q[0]<O.len&&Math.abs(q[1])<O.w&&Math.abs(floorOf(O,q[0])-fl(s))<3})};
     if(B.open){   // the tunnel: a round vault
       const cs=[[-w,0],[-w,1.3],[-w,3.3]];for(let i=1;i<10;i++){const t=Math.PI*(1-i/10);cs.push([Math.cos(t)*w,3.3+2.3*Math.sin(t)])}cs.push([w,3.3],[w,1.3],[w,0]);
       for(let s=a;s<b-.01;s+=4){const e=Math.min(b,s+4);for(let i=0;i+1<cs.length;i++){const [d0,y0]=cs[i],[d1,y1]=cs[i+1],l=Math.hypot(d1-d0,y1-y0),nd=(y1-y0)/l,u=dir(s,1),m=Math.max(y0,y1);quad(C,V(s,d0,fl(s)+y0),V(e,d0,fl(e)+y0),V(e,d1,fl(e)+y1),V(s,d1,fl(s)+y1),[u[0]*nd,-(d1-d0)/l,u[2]*nd],m<=1.31?tile:m<=3.31?wall:roof)}
@@ -1353,17 +1435,21 @@ function buildBores(){if(!LVF)return;const C={pos:[],nor:[],col:[]},E={pos:[],no
       if(cov)quad(C,V(s,-w,f0+B.ceil),V(e,-w,f1+B.ceil),V(e,w,f1+B.ceil),V(s,w,f0+B.ceil),[0,-1,0],roof);s=e}
     for(let q=a+2;q<b-1;q+=6)quad(E,V(q,-.5,fl(q)+B.ceil-.06),V(Math.min(b,q+1.8),-.5,fl(q)+B.ceil-.06),V(Math.min(b,q+1.8),.5,fl(q)+B.ceil-.06),V(q,.5,fl(q)+B.ceil-.06),[0,-1,0],w>3.5?[3.2,2.8,2]:[2.4,1.7,.9]);
     for(const [m,f] of[[a,-1],[b,1]]){if(!free(m,0)&&B.name==='Cañaveral'&&f<0)continue;const p=boreAt(B,m,0),q=boreAt(B,m+f,0),n=[q[0]-p[0],0,q[1]-p[1]],W2=w+.32;for(let d=-W2;d<W2-.01;d+=W2/4){const e=d+W2/4,g=x=>H(...boreAt(B,m-f*.5,x),HG.hill)+.95,y=fl(m)+B.ceil;quad(C,V(m,d,y),V(m,e,y),V(m,e,g(e)),V(m,d,g(d)),n,stone);quad(C,V(m,d,g(d)),V(m,e,g(e)),V(m-f*.4,e,g(e)),V(m-f*.4,d,g(d)),[0,1,0],cap);quad(C,V(m-f*.4,d,g(d)-1.3),V(m-f*.4,e,g(e)-1.3),V(m-f*.4,e,g(e)),V(m-f*.4,d,g(d)),[-n[0],0,-n[2]],stone)}seg(m,-w,m,w,[fl(m)+B.ceil-.4,1e9])}}
-  const cm=new THREE.Mesh(toGeo(C),detailMat);cm.castShadow=cm.receiveShadow=true;scene.add(cm);scene.add(new THREE.Mesh(toGeo(E),new THREE.MeshBasicMaterial({vertexColors:true})));
+  if(RIV)buildRiver(C,E);
+  const cm=new THREE.Mesh(toGeo(C),detailMat);cm.castShadow=cm.receiveShadow=true;scene.add(cm);scene.add(new THREE.Mesh(toGeo(E),new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
   // the top: the real surface wherever the grid was lowered, cut out over the open cuttings
-  {const p=[],n=[],u=[],put=(x,z)=>{p.push(x,topAt(x,z)-H(x,z)+.002,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)},S=HG.s,on=(x,z)=>!trench(x,z,.12)&&!mouth(x,z),
-      edge=(x,z)=>{const B=trench(x,z,.16);if(!B)return[x,z];const [s,d]=inBore(B,x,z),c=[[B.w+.17-Math.abs(d),s,d<0?-B.w-.17:B.w+.17],s<=B.a?[B.a+.2-s,B.a+.2,d]:[s-B.b+.2,B.b-.2,d]].sort((a,b)=>a[0]-b[0])[0];return boreAt(B,c[1],c[2])};
+  {const p=[],n=[],u=[],put=(x,z)=>{p.push(x,topAt(x,z)-H(x,z)+.002,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)},S=HG.s,cut=(x,z,m)=>inRiver(x,z,m)?RIV:trench(x,z,m),on=(x,z)=>!cut(x,z,.12)&&!mouth(x,z),
+      edge=(x,z)=>{const B=cut(x,z,.16);if(!B)return[x,z];if(B.river)return[x<(rW(z)+rE(z))/2?rW(z)-.17:rE(z)+.17,z];const [s,d]=inBore(B,x,z),c=[[B.w+.17-Math.abs(d),s,d<0?-B.w-.17:B.w+.17],s<=B.a?[B.a+.2-s,B.a+.2,d]:[s-B.b+.2,B.b-.2,d]].sort((a,b)=>a[0]-b[0])[0];return boreAt(B,c[1],c[2])};
     for(let j=0;j+1<HG.nz;j++)for(let i=0;i+1<HG.nx;i++){const k=j*HG.nx+i;if(![k,k+1,k+HG.nx,k+HG.nx+1].some(c=>HG.hill[c]-HG.d[c]>.01))continue;const x=HG.x0+i*S,z=HG.z0+j*S;let y=0,t=0;for(let a=0;a<=6;a++)for(let b=0;b<=6;b++){t++;if(on(x+a,z+b))y++}
-      if(!y)continue;const N=y===t?1:8,q=S/N;for(let a=0;a<N;a++)for(let b=0;b<N;b++){const X=x+a*q,Z=z+b*q;if(N===1){put(X,Z);put(X+q,Z+q);put(X+q,Z);put(X,Z);put(X,Z+q);put(X+q,Z+q);continue}if(mouth(X+q/2,Z+q/2))continue;const c=[[X,Z],[X+q,Z+q],[X+q,Z],[X,Z+q]];if(c.every(v=>trench(v[0],v[1],.16)))continue;const e=c.map(v=>edge(v[0],v[1]));for(const i of[0,1,2,0,3,1])put(...e[i])}}
+      if(!y)continue;const N=y===t?1:8,q=S/N;for(let a=0;a<N;a++)for(let b=0;b<N;b++){const X=x+a*q,Z=z+b*q;if(N===1){put(X,Z);put(X+q,Z+q);put(X+q,Z);put(X,Z);put(X,Z+q);put(X+q,Z+q);continue}if(mouth(X+q/2,Z+q/2))continue;const c=[[X,Z],[X+q,Z+q],[X+q,Z],[X,Z+q]];if(c.every(v=>cut(v[0],v[1],.16)))continue;const e=c.map(v=>edge(v[0],v[1]));for(const i of[0,1,2,0,3,1])put(...e[i])}}
+    for(const D of DK){const at=(t,d)=>[D.ax+D.ux*t-D.uz*d,D.az+D.uz*t+D.ux*d],n=Math.ceil((D.L+4)/1.5),m=Math.ceil(D.hw/.75);for(let i=0;i<n;i++)for(let j=0;j<m;j++){const q=(a,b)=>at(-2+(D.L+4)*(i+a)/n,-D.hw+2*D.hw*(j+b)/m);if(!inRiver(...q(.5,.5),.8))continue;const A=q(0,0),B=q(1,0),C=q(1,1),E=q(0,1);put(...A);put(...C);put(...B);put(...A);put(...E);put(...C)}}   // the bridges
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));const m=new THREE.Mesh(g,groundMat);m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;groundMat.shadowSide=THREE.DoubleSide;scene.add(m);RHIDE.push(m)}   // the sun must not shine through it into the passages
   levelNodes()}
-function boreTile(t,LT){if(LVF)for(const B of BORES)for(let s=B.a+5;s<B.b;s+=B.open?13:9){const [x,z]=boreAt(B,s,0);if(tkey(x,z)===t.k)LT(x,z,B.open?12:8,[255,216,165],{a:B.open?.9:.8,gy:floorOf(B,s)})}}
+function boreTile(t,LT){for(const q of RLT)if(tkey(q[0],q[1])===t.k)LT(q[0],q[1],q[3],[255,206,150],{a:.75,gy:q[2]});if(LVF)for(const B of BORES)for(let s=B.a+5;s<B.b;s+=B.open?13:9){const [x,z]=boreAt(B,s,0);if(tkey(x,z)===t.k)LT(x,z,B.open?12:8,[255,216,165],{a:B.open?.9:.8,gy:floorOf(B,s)})}}
 // no furniture where there are two surfaces: it would be in the way on both
-const overTunnel=(x,z)=>!!lvf(x,z)&&(onHill(x,z)>.3||!!trench(x,z,.6));
+const overTunnel=(x,z)=>!!lvf(x,z)&&(inRiver(x,z,8)?inRiver(x,z,.6):onHill(x,z)>.3||!!trench(x,z,.6));
+// what is made in one piece and stands on the street beside the river, where the grid is lower
+function onTop(g){if(!RIVER)return g;const a=g.attributes.position.array;for(let i=0;i<a.length;i+=3)if(a[i]<-850&&lvf(a[i],a[i+2])&&a[i+1]>-50)a[i+1]+=onHill(a[i],a[i+2]);return g}
 /* ================= tiles (streamed) ================= */
 const tiles=new Map();const props=[];let activeNodes=[];let tilesDirty=true;
 function addProp(p){props.push(p);const c0=Math.floor((p.x-p.r+OX)/CS),c1=Math.floor((p.x+p.r+OX)/CS),r0=Math.floor((p.z-p.r+OZ)/CS),r1=Math.floor((p.z+p.r+OZ)/CS);
@@ -1467,7 +1553,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
         for(const vi of o){T.p.push(con[vi].x,h,con[vi].y);T.n.push(0,1,0);T.c.push(rc[0],rc[1],rc[2]);T.w.push(-1000,0,h,0);T.u.push(con[vi].x/3,con[vi].y/3)}}
       // on a slope the house stays level: at the middle height of its corners, with the walls carried down to the street on the low side
       let lo=1e9,hi=-1e9;for(let i=0;i<k;i++){const q=H(b[3+i*2],b[4+i*2],HG.hill||undefined);lo=Math.min(lo,q);hi=Math.max(hi,q)}
-      b.base=null;if(hi-lo>1||onHill(b[3],b[4])>1){const m=b.base=(lo+hi)/2;for(let i=v0[0];i<T.p.length;i+=3){const q=m-H(T.p[i],T.p[i+2]);if(T.p[i+1]===0){const y=Math.min(-.3,q-.3);T.p[i+1]=y;const w=i/3*4;if(T.w[w]>-500)T.w[w+1]=y-q;T.u[i/3*2+1]=(y-q)/3}else T.p[i+1]+=q}level(D.pos,v0[1],D.pos.length,m);level(RL.p,v0[2],RL.p.length,m);level(NS.p,v0[3],NS.p.length,m)}
+      b.base=null;let hung=false;for(let i=0;i<k&&!hung;i++)hung=onHill(b[3+i*2],b[4+i*2])>.05;if(hi-lo>1||hung){const m=b.base=(lo+hi)/2;for(let i=v0[0];i<T.p.length;i+=3){const q=m-H(T.p[i],T.p[i+2]);if(T.p[i+1]===0){const y=Math.min(-.3,q-.3);T.p[i+1]=y;const w=i/3*4;if(T.w[w]>-500)T.w[w+1]=y-q;T.u[i/3*2+1]=(y-q)/3}else T.p[i+1]+=q}level(D.pos,v0[1],D.pos.length,m);level(RL.p,v0[2],RL.p.length,m);level(NS.p,v0[3],NS.p.length,m)}
     }
     yield;const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(T.p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(T.n,3));
@@ -1606,7 +1692,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   // boxes: deliveries left beside shop doors, and stacks on the quays and round the market
   for(const s of t.ix)if(s.k==='shop'&&!s.big){const q=hash(s.x*7.1+s.z*2.3);if(q>.3)continue;const sg=q<.15?1:-1,x=s.x-s.nx*.33-s.nz*1.25*sg,z=s.z-s.nz*.33+s.nx*1.25*sg;if(freeAt(x,z,.3))stack(x,z,Math.atan2(s.nx,s.nz),hash(s.x+s.z*3),1+Math.floor(q*9.9))}
   for(const n of nodes){const nm=nodeName[n]>=0?W.names[nodeName[n]]:'';if(!/Atarazanas|Muelle|Puerto/.test(nm)||hash(n*2.7)>.3)continue;const e={x:NX[n]+(hash(n*3.3)-.5)*5,z:NZ[n]+(hash(n*4.1)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.45);if(freeAt(e.x,e.z,.4))stack(e.x,e.z,hash(n)*6,hash(n*1.3),2+(hash(n*5.9)>.5?1:0))}
-  yield;if(FP.length){const m=new THREE.Mesh(toGeo(mergeGeo(FP)),furnMat);m.castShadow=m.receiveShadow=true;m.userData.own=true;g.add(m);
+  yield;if(FP.length){const m=new THREE.Mesh(onTop(toGeo(mergeGeo(FP))),furnMat);m.castShadow=m.receiveShadow=true;m.userData.own=true;g.add(m);
     const at=new Uint32Array(FP.length+1);for(let i=0;i<FP.length;i++){const q=FP[i][0];at[i+1]=at[i]+(q.index?q.index.count:q.attributes.position.count)}for(const q of t.mv){q.v0=at[q.a];q.vn=at[q.b]-q.v0;q.mesh=m}}
   yield;if(G.pos.length){const m=new THREE.Mesh(toGeo(G),glowMat);m.userData.own=true;g.add(m)}
   if(NS.p.length){const ng=new THREE.BufferGeometry();ng.setAttribute('position',new THREE.Float32BufferAttribute(NS.p,3));ng.setAttribute('uv',new THREE.Float32BufferAttribute(NS.u,2));ng.setAttribute('normal',new THREE.Float32BufferAttribute(NS.n,3));const m=new THREE.Mesh(ng,neonMat);m.userData.own=true;g.add(m)}
@@ -1629,7 +1715,8 @@ function populateTile(t,data){
   let want=Math.round(nodes.length*DENS*(1+.15*(day-1))),guard=0;
   while(want>0&&zombies.length<ZMAX&&guard++<500){const n=nodes[rnd(nodes.length)|0];if((NX[n]-P.x)**2+(NZ[n]-P.z)**2<(grace>0?170*170:55*55))continue;if(nodeW[n]>=1.5&&Math.random()<.85)continue;
     const c=1+(rnd(1)<.35?rnd(7)|0:rnd(2)|0);for(let i=0;i<c&&want>0;i++){spawnZombieAt(n);want--}}
-  if(t.first){for(let i=0;i<2;i++)spawnPickup(Math.random()<.7?'ammo':'med',nodes[rnd(nodes.length)|0])}
+  if(t.first){for(let i=0;i<2;i++)spawnPickup(Math.random()<.7?'ammo':'med',nodes[rnd(nodes.length)|0]);const bed=nodes.filter(n=>NU[n]&&BORES[NU[n]-1].river);if(bed.length>4)for(const k of['ammo','med'])spawnPickup(k,bed[rnd(bed.length)|0])   // worth the climb down
+    }
   // the crowd: people fill the main streets, some stand talking, some walk in pairs, some sit
   const k=CROWD*(t.first?1:.4);
   for(const n of nodes){if(people.length>=PMAX)break;const w=nodeW[n];if(people.length>=PMAX*(w>=6?1:w>=3?.66:.45))continue;let c=w>=1?w*k:(Math.random()<.02*k?1:0);c=Math.floor(c)+(Math.random()<c%1?1:0);
@@ -2572,7 +2659,7 @@ function camPose(dt){
   const px=P.x+rx*sh,pz=P.z+rz*sh,py=P.car?(P.car.bus?4.9:2.15):1.6+P.cl*.8+P.y*.75-P.crK*.55,want0=P.sc?4.1:P.car?(P.car.bus?11.5:6.6):mix(innerWidth<innerHeight?3.4:3.0,1.5,P.aimK),hd=want0*cp;
   const wd=rayWalls(px,pz,-sy,-cy,hd+.45,P.gy),want=Math.max(.35,hd>1e-3?want0*Math.min(1,(wd-.4)/hd):want0);
   camD=want<camD?want:camD+(want-camD)*Math.min(1,dt*5);
-  CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3+(lvf(CAMS.x,CAMS.z)?surf(CAMS.x,CAMS.z,P.gy)-HK.x:up(CAMS.x,CAMS.z)),py-sp*camD);if(P.un){const B=BORES[P.un-1],q=inBore(B,CAMS.x,CAMS.z);if(q&&q[0]>=B.a-.5&&q[0]<=B.b+.5)CAMS.y=Math.min(CAMS.y,floorOf(B,q[0])+B.ceil-.35-HK.x)}CAMS.d=camD;
+  CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3+(lvf(CAMS.x,CAMS.z)?surf(CAMS.x,CAMS.z,P.gy)-HK.x:up(CAMS.x,CAMS.z)),py-sp*camD);if(P.un){const B=BORES[P.un-1],q=inBore(B,CAMS.x,CAMS.z);if(q&&q[0]>=B.a-.5&&q[0]<=B.b+.5)CAMS.y=Math.min(CAMS.y,floorOf(B,q[0])+B.ceil-.35-HK.x);if((B.river||B.ramp)&&deckAt(CAMS.x,CAMS.z))CAMS.y=Math.min(CAMS.y,topAt(CAMS.x,CAMS.z)-CROWN-.35-HK.x)}CAMS.d=camD;
   // what is under the crosshair?
   castShot(AH,CAMS.x,CAMS.y-up(CAMS.x,CAMS.z),CAMS.z,CAMS.fx,CAMS.fy,CAMS.fz,120,camD+.1,null);const t=Math.max(AH.t,camD+1.2);
   AIM.z=AH.kind==='z'&&AH.t<90?AH.e:null;AIM.q=AH.kind==='q'||AH.kind==='f'?AH.e:null;AIM.head=!!AIM.z&&AH.head;
@@ -2644,6 +2731,7 @@ function buildMini(){
   x.fillStyle='#1d2026';x.fillRect(0,0,mm.width,mm.height);
   const poly=(a,o)=>{x.beginPath();for(let i=o;i<a.length;i+=2)i===o?x.moveTo((a[i]+HX+60)*MS,(a[i+1]+HZ+60)*MS):x.lineTo((a[i]+HX+60)*MS,(a[i+1]+HZ+60)*MS);x.closePath();x.fill()};
   mmx.poly=poly;x.fillStyle='#2f4a2a';for(const p of W.p)poly(p,0);x.fillStyle='#1f4a63';for(const w of W.w)poly(w,0);for(const w of W.sea)poly(w,0);
+  if(RIVER){const q=(z0,z1,a=[])=>{for(let z=z0;z<=z1;z+=6)a.push(rW(z),z);for(let z=z1;z>=z0;z-=6)a.push(rE(z),z);return a};x.fillStyle='#4a3f2c';poly(q(-720,RWEIR),0);x.fillStyle='#1f4a63';poly(q(RWEIR,718),0)}
   x.lineCap='round';for(const s of roadSegs){x.strokeStyle=s[5]?'#50535a':'#5f5b52';x.lineWidth=s[5]?s[5]*MS:1.3;x.beginPath();x.moveTo((s[0]+HX+60)*MS,(s[1]+HZ+60)*MS);x.lineTo((s[2]+HX+60)*MS,(s[3]+HZ+60)*MS);x.stroke()}
 }
 function drawMiniTile(data){mmx.fillStyle='#a79f8f';for(const b of data.b)mmx.poly(b,3)}
@@ -2682,14 +2770,14 @@ let grace=0,panT=0;
 let wave=0,waveT=38,waveOn=false,waveN=0,waveLeft=0,waveAge=0,waveX=0,waveZ=0,waveChk=0;
 const COMP=['north','north-east','east','south-east','south','south-west','west','north-west'];
 const COPB=[],polCars=[];
-// when a horde is reported, two patrol cars block the street (never a passage: nobody could get past) between it and you and the officers hold the line: they shoot, and they can be overrun
+// when a horde is reported, two patrol cars block the street (never a passage or a footbridge: nobody could get past) between it and you and the officers hold the line: they shoot, and they can be overrun
 function policeCar(x,z,a,gy){const T=CARS[15];if(!T)return;const lv=relevel({x,z,gy,_h:gy!==undefined});const n=T.pos.length/3,col=new Float32Array(n*3);let top=0;for(let i=0;i<n;i++){const tn=T.tint[i];col[i*3]=tn?.9:T.col[i*3];col[i*3+1]=tn?.9:T.col[i*3+1];col[i*3+2]=tn?.87:T.col[i*3+2];top=Math.max(top,T.pos[i*3+1])}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(T.pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(T.nor,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
   const m=new THREE.Mesh(g,carMat);m.position.set(x,lv.yo,z);m.rotation.y=a;m.castShadow=m.receiveShadow=true;scene.add(m);const bar=new THREE.Mesh(new THREE.BoxGeometry(1.05,.11,.26),new THREE.MeshBasicMaterial({color:0x2040ff}));bar.position.set(0,top+.05,-.1);m.add(bar);
   const sa=Math.sin(a),ca=Math.cos(a),o=T.L/2-T.W/2*.9,ps=[];for(const k of[-o,0,o]){const p={x:x+sa*k,z:z+ca*k,r:T.W/2+.15,gone:false,tile:null,static:true,car:true,gy:lvf(x,z)?lv.gy:undefined};addProp(p);ps.push(p)}
   polCars.push({m,bar,x,z,ps,ph:Math.random(),lt:0})}
 function clearPolice(keep){while(polCars.length>keep){const c=polCars.shift();scene.remove(c.m);c.m.geometry.dispose();for(const p of c.ps)p.gone=true}}
-function callPolice(n){if(!COPB.length)return;const narrow=i=>!!NU[i]||!!lvf(NX[i],NZ[i])&&BORES.some(B=>{const q=inBore(B,NX[i],NZ[i]);return!!q&&q[0]>-6&&q[0]<B.len+6&&Math.abs(q[1])<B.w+3&&Math.abs(floorOf(B,q[0])-NY[i])<3});let m=n,d=0;for(let k=0;k<60&&(d<60||narrow(m));k++){const u=nxt[m];if(u===undefined||u<0||u===m)break;d+=Math.hypot(NX[u]-NX[m],NZ[u]-NZ[m]);m=u}
+function callPolice(n){if(!COPB.length)return;const narrow=i=>!!NU[i]||!!lvf(NX[i],NZ[i])&&((deckAt(NX[i],NZ[i])||{hw:9}).hw<5||BORES.some(B=>{const q=inBore(B,NX[i],NZ[i]);return!!q&&q[0]>-6&&q[0]<B.len+6&&Math.abs(q[1])<B.w+3&&Math.abs(floorOf(B,q[0])-NY[i])<3}));let m=n,d=0;for(let k=0;k<60&&(d<60||narrow(m));k++){const u=nxt[m];if(u===undefined||u<0||u===m)break;d+=Math.hypot(NX[u]-NX[m],NZ[u]-NZ[m]);m=u}
   const u=nxt[m];if(u===undefined||u<0||u===m||dist[m]<30||narrow(m))return;let ux=NX[u]-NX[m],uz=NZ[u]-NZ[m];const l=Math.hypot(ux,uz)||1;ux/=l;uz/=l;const px=-uz,pz=ux,cx=NX[m],cz=NZ[m];
   clearPolice(2);for(const s of[-1,1]){const x=cx+px*s*2.5,z=cz+pz*s*2.5;if(!inBuilding(x,z))policeCar(x,z,Math.atan2(px,pz)+s*.22,NY[m])}
   const N=TOUCH?4:7;let got=0;for(let i=0;i<N;i++){const k=(i-(N-1)/2)*1.3,f=2.3+hash(i*3.1+m)*1.6,x=cx+px*k+ux*f,z=cz+pz*k+uz*f;if(inBuilding(x,z))continue;const n0=people.length;spawnPerson(x,z,m,null,true);if(people.length===n0)continue;
@@ -3161,7 +3249,7 @@ function hud(dt){
   if(drop){const dx=drop.x-P.x,dz=drop.z-P.z;$('arrow').style.transform=`rotate(${-(Math.atan2(dx,dz)-P.yaw)}rad)`;$('obj').style.display='';$('objt').textContent=drop.name+' · '+Math.round(Math.hypot(dx,dz))+' m'}
   else $('obj').style.display='none';
   nameT-=.12;if(nameT<=0){nameT=.6;let bd=1e9,bn=-1;for(const s of roadSegs){const mx=(s[0]+s[2])/2-P.x,mz=(s[1]+s[3])/2-P.z;if(mx*mx+mz*mz>6400)continue;const ex=s[2]-s[0],ez=s[3]-s[1],l2=ex*ex+ez*ez;let t=l2?((P.x-s[0])*ex+(P.z-s[1])*ez)/l2:0;t=clamp(t,0,1);const d=(P.x-s[0]-ex*t)**2+(P.z-s[1]-ez*t)**2;if(d<bd&&W.names[s[4]]){bd=d;bn=s[4]}}
-    $('street').textContent=bn>=0&&bd<900?W.names[bn]:'Málaga'}
+    $('street').textContent=P.un&&BORES[P.un-1].river?'Río Guadalmedina':bn>=0&&bd<900?W.names[bn]:'Málaga'}
   if(hud.car!==!!(P.car||P.sc)){hud.car=!!(P.car||P.sc);drawTips()}
   panT-=.12;if(panT<=0){panT=.7;let n=0,sx=0,sz=0;for(const q of people)if(q.state==='panic'&&(q.x-P.x)**2+(q.z-P.z)**2<1300){n++;sx+=q.thX;sz+=q.thZ}   // say where the fear is coming from, so a running crowd makes sense
     if(n>=5&&!zombies.some(z=>!z.dead&&z.see&&(z.x-P.x)**2+(z.z-P.z)**2<900)){const dx=sx/n-P.x,dz=sz/n-P.z;if(dx*dx+dz*dz>64){toast('People are running from the '+COMP[(Math.round(Math.atan2(dx,-dz)/(Math.PI/4))+8)%8],2600);panT=14}}}
@@ -3264,7 +3352,7 @@ const J=u=>fetch(u).then(r=>r.json());
 function boot(data){
   saved=data&&data.g||null;
   try{const b=JSON.parse(localStorage.getItem('malagaz2')||'{}');if(b.d)$('stats').textContent=`Best: night ${b.d} · ${b.k} kills · ${b.r||0} rescued`}catch(e){}
-  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null),fetch('height.bin').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr,hb])=>{if(hb)heightData(hb);TREE=tj;PROPS=pr;
+  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null),fetch('height.bin').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null),J('river.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr,hb,rv])=>{if(hb&&rv)riverData(rv);if(hb)heightData(hb);TREE=tj;PROPS=pr;
     W=m;initWorld();if(po)portData(po);if(tr)transportData(tr);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildBores();buildPort();buildBus();buildScooters();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
     // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
@@ -3278,4 +3366,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,BORES,CUTS,flow,clearPolice,polCars,inBore,boreAt,floorOf,surf,topAt,relevel,lvf,trench,solid,los,rayWalls,NY,NU,sameLv,boreOf,addSeg,spawnZombieAt,H,HK,HG,up,SCOOTS,getOn,getOff,fallOff,resetScoots,propScoot,setScoot,get SCR(){return SCR},get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},get TUN(){return TUN},get ADJ(){return ADJ},tunnelAt,onHill,grade,dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,RAMPS,DK,inRiver,deckAt,rW,rE,rF,get RIV(){return RIV},BORES,CUTS,flow,clearPolice,polCars,inBore,boreAt,floorOf,surf,topAt,relevel,lvf,trench,solid,los,rayWalls,NY,NU,sameLv,boreOf,addSeg,spawnZombieAt,H,HK,HG,up,SCOOTS,getOn,getOff,fallOff,resetScoots,propScoot,setScoot,get SCR(){return SCR},get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},get TUN(){return TUN},get ADJ(){return ADJ},tunnelAt,onHill,grade,dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});

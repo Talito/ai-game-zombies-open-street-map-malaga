@@ -63,6 +63,7 @@ if __name__ == '__main__':
             H = [[(T[max(0, j - 1)][i] + 2 * T[j][i] + T[min(NZ - 1, j + 1)][i]) / 4 for i in range(NX)] for j in range(NZ)]
         return H
     # the dry bed of the Guadalmedina: streets and bridges cross it at the height of its banks, so it is filled in
+    # (the bed itself is in river.json, see river.py)
     def at(x, z): return H[round((z - Z0) / STEP)][round((x - X0) / STEP)]
     if '--probe' in sys.argv:
         for z in range(-700, 701, 200):

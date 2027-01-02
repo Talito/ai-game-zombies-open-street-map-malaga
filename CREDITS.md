@@ -12,6 +12,7 @@ The game's own code (`index.html`, `game.js`, the scripts in `tools/`) and the a
 | Bike racks (`transport.json`) | [Ayuntamiento de Málaga open data](https://datosabiertos.malaga.eu) and © OpenStreetMap contributors, joined with `tools/world/transport.py` | CC BY 4.0; ODbL 1.0 |
 | Café terrace locations (`tiles/`) | Ayuntamiento de Málaga open data, adapted by the Sol y Sombra project | CC BY-SA 4.0 |
 | Height of the ground (`height.bin`) | Terrain model MDT05, © Instituto Geográfico Nacional de España, smoothed and resampled with `tools/world/height.py` | CC BY 4.0 (scne.es) |
+| Bed, banks and bridges of the Guadalmedina (`river.json`) | Terrain model MDT05, © Instituto Geográfico Nacional de España; bridges and drains: © OpenStreetMap contributors; joined with `tools/world/river.py`. The six ramps are made up | CC BY 4.0 (scne.es); ODbL 1.0 |
 | Building height estimates | Catastro-based profiles from the Sol y Sombra project, where available | CC BY-SA 4.0 |
 
 The crowd's mix of ages and origins follows the city's 2025 municipal register. The people themselves are invented.
