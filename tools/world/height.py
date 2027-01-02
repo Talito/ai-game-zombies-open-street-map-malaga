@@ -67,6 +67,11 @@ if __name__ == '__main__':
     if '--probe' in sys.argv:
         for z in range(-700, 701, 200):
             print(z, [round(at(x, z), 1) for x in range(-1020, -760, 12)])
+    a, b, R = round((-1010 - X0) / STEP), round((-790 - X0) / STEP), 7   # valleys narrower than 84 m from west to east
+    for r in H:
+        up = [max(r[max(0, i - R):i + R + 1]) for i in range(NX)]
+        for i in range(a, b):
+            r[i] = max(r[i], min(up[max(0, i - R):i + R + 1]))
     for j in range(NZ):
         for i in range(NX):
             if sea[j][i]: H[j][i] = 0
