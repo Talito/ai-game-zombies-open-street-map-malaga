@@ -70,11 +70,7 @@ button{font:inherit;color:inherit}
 #tb button{width:58px;height:46px;border-radius:10px;border:1px solid rgba(255,255,255,.28);background:var(--panel);font-size:10px;touch-action:none}
 #tb #bFire{width:86px;height:86px;border-radius:50%;background:rgba(216,68,47,.5);font-size:13px;font-weight:700;grid-row:span 2}
 #tb #bSwap{grid-column:1}
-#tb #bUse,#tb #bPush{visibility:hidden;background:rgba(240,179,74,.35)}
-#bUse{display:none!important}
-#use{pointer-events:auto;cursor:pointer;border-color:rgba(240,179,74,.7);touch-action:manipulation;text-align:center;font-size:13px;display:none;padding:7px 12px;min-width:150px;max-width:80vw}
-#use kbd{display:inline-block;border:1px solid rgba(255,255,255,.5);border-radius:4px;padding:0 5px;margin-right:4px;font:inherit;font-weight:700;color:var(--amber)}
-#use .bar{margin:5px 0 0;height:4px}#use .bar>i{background:var(--amber);width:0}
+#tb #bAim{grid-column:2}
 #story{position:fixed;inset:0;z-index:11;display:none;align-items:center;justify-content:center;background:rgba(4,5,8,.93);padding:24px;box-sizing:border-box;cursor:pointer}
 #story>div{max-width:520px;opacity:0;transform:translateY(8px)}
 #story.in>div{opacity:1;transform:none;transition:opacity .6s,transform .6s}
@@ -92,12 +88,12 @@ button{font:inherit;color:inherit}
 <div class="hud" id="tr"><canvas id="mini" width="236" height="236"></canvas></div>
 <button id="bPause">II</button>
 <div id="tj"><button id="bJump" aria-label="Jump"><svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l5-5 5 5M3 14h10"/></svg></button><button id="bCr" aria-label="Crouch"><svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l5 5 5-5M3 14h10"/></svg></button></div>
-<div id="tb"><button id="bPush"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M5 15V8L3.500 9.500 2.500 8.500 6 4h1V1.500h1.500V7h1V2.500H11V7h1V4h1.500v7c0 2.500-1.500 4-4 4z"/></svg></button><button id="bUse">USE</button><button id="bAim"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5" stroke="currentColor" stroke-width="1.500"/></svg></button><button id="bFire"><svg viewBox="0 0 16 16" width="26" height="26" fill="currentColor"><path d="M6 15V7c0-3 1-5 2-6 1 1 2 3 2 6v8z"/></svg></button><button id="bMelee"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M2 14l1.500-1.500 1 1L3 15zM5 11 13 1.500c1 1.500 1 3 .2 4.300L6.200 12.200z"/></svg></button><button id="bRel"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4v2.500L12 3 8 0z"/></svg></button><button id="bSwap"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M4 1 1 4l3 3V5h8V3H4zM12 9v2H4v2h8v2l3-3z"/></svg></button></div>
+<div id="tb"><button id="bAim"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5" stroke="currentColor" stroke-width="1.500"/></svg></button><button id="bFire"><svg viewBox="0 0 16 16" width="26" height="26" fill="currentColor"><path d="M6 15V7c0-3 1-5 2-6 1 1 2 3 2 6v8z"/></svg></button><button id="bMelee"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M2 14l1.500-1.500 1 1L3 15zM5 11 13 1.500c1 1.500 1 3 .2 4.300L6.200 12.200z"/></svg></button><button id="bRel"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4v2.500L12 3 8 0z"/></svg></button><button id="bSwap"><svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor"><path d="M4 1 1 4l3 3V5h8V3H4zM12 9v2H4v2h8v2l3-3z"/></svg></button></div>
 <div class="hud panel" id="bl"><div class="row" id="rH"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M8 14.200 2.300 8.600a3.600 3.600 0 0 1 5.100-5.100l.6.6.6-.6a3.600 3.600 0 0 1 5.100 5.100z"/></svg><div class="bar" id="hp"><i></i></div><b id="hpt">100</b></div><div class="row" id="rS"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M9.500 1 3 9h4l-1 6 6.500-8.500h-4z"/></svg><div class="bar" id="st"><i></i></div></div></div>
 <div class="hud off" id="tips"></div>
 <div class="hud panel" id="br"><div id="wname">PISTOLA</div><div id="mag"></div><div id="res"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><path d="M2.500 7h11v7h-11zM4 3l1-2 1 2v3H4zM7 3l1-2 1 2v3H7zM10 3l1-2 1 2v3h-2z"/></svg><b id="ammo">90</b></div></div>
-<div id="low"><div class="hud panel" id="use"><span id="useT"></span><div class="bar"><i id="useB"></i></div></div>
-<div class="hud off" id="toast" role="status"><b></b><span></span></div></div>
+<div id="fan" class="off"><i id="arc"></i><button tabindex="-1" class="no"><span></span><kbd></kbd><em></em></button><button tabindex="-1" class="no"><span></span><kbd></kbd><em></em></button><button tabindex="-1" class="no"><span></span><kbd></kbd><em></em></button><button tabindex="-1" class="no"><span></span><kbd></kbd><em></em></button><button tabindex="-1" class="no"><span></span><kbd></kbd><em></em></button><b id="fanN"></b></div>
+<div id="low"><div class="hud off" id="toast" role="status"><b></b><span></span></div></div>
 <div class="off" id="says"><b></b><i></i></div>
 <div class="stick" id="s1"><i></i></div>
 
@@ -126,9 +122,9 @@ button{font:inherit;color:inherit}
 <button id="go" disabled>LOADING MAP…</button>
 
 <details id="how" class="fold"><summary>Controls</summary><div><table id="keys">
-<tr><td>Touch</td><td>left thumb walks · drag right side to look · AIM zooms and fires by itself on a target · FIRE from the hip · USE and PUSH appear when there is something to use</td></tr>
+<tr><td>Touch</td><td>left thumb walks · drag right side to look · AIM zooms and fires by itself on a target · FIRE from the hip · what you can do with the thing or person in front of you appears in a half circle by the right thumb</td></tr>
 <tr><td>Mouse</td><td>look · left click fire · hold right click to aim · wheel swaps weapon</td></tr>
-<tr><td>Keys</td><td>WASD walk · Shift run · Space jump · C crouch · E use, pick up, put down · G shove or throw · F machete · R reload · V swap shoulder · M map · P pause · H shows the keys during play</td></tr>
+<tr><td>Keys</td><td>WASD walk · Shift run · Space jump · C crouch · a half circle shows what you can do with what you are facing: E use · T take · X hold · G shove or throw · F machete · R reload · V swap shoulder · M map · P pause · H shows the keys during play</td></tr>
 <tr><td>Cars</td><td>E gets in and out · W/S drive and reverse · A/D steer · Space brakes · click or FIRE sounds the horn</td></tr>
 <tr><td></td><td>Aim for the head: three times the damage. Tap the map to enlarge it; hordes show in orange.</td></tr>
 </table><div id="cfgrow">LOOK SPEED <button id="sM">−</button><span id="sV">1.0×</span><button id="sP">+</button><button id="sI">INVERT Y: OFF</button><button id="sS">SOUND: 100%</button><button id="sQ">QUALITY: AUTO</button></div></div></details>
@@ -145,18 +141,38 @@ html,body{font:500 15px/1.4 var(--sans)}
 #street{display:inline-block;max-width:100%;box-sizing:border-box;margin:5px 0 3px;padding:0 10px;background:var(--paper);color:#17181b;font:600 14px/26px var(--sans);border-radius:8px;box-shadow:0 3px 12px #0006;text-shadow:none;vertical-align:top}
 #obj{font-weight:600}
 #sup{left:8px;top:112px;max-width:min(300px,calc(100vw - 150px));box-sizing:border-box;padding:6px 12px;border-radius:9px;background:#12301fe0;color:#a8f0bd;font-size:14px;font-weight:600;line-height:1.3;text-shadow:none;transition:opacity .3s,visibility .3s}.chip{font-family:var(--sans)}
-/* everything written during play sits in one stack in the lower half: what you can do, what just happened. Faded lines keep their place, so the prompt does not jump */
-#low{position:fixed;z-index:3;left:50%;bottom:13%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 32px));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;text-align:center}
+/* What you can do, on a half circle: five fixed places, so a key or a thumb always finds the same sort of action in the same spot. --x and --y are the place on
+   a circle of radius --R, seen upright; on a phone the whole thing lies on its side by the right thumb. The name of what you are facing stands in the middle */
+#fan{--R:96px;--b:50px;position:fixed;z-index:4;left:50%;bottom:calc(13% + 76px);width:0;height:0;pointer-events:none;transition:opacity .15s,visibility .15s;text-shadow:0 0 3px #000,0 1px 5px #000}
+#arc{position:absolute;left:calc(var(--R)*-1);top:calc(var(--R)*-1);width:calc(var(--R)*2);height:calc(var(--R)*2);box-sizing:border-box;border:2px solid #fff3;border-radius:50%;clip-path:inset(0 0 50% 0)}
+#fan button{--p:0;position:absolute;left:calc(var(--x)*var(--R) - var(--b)/2);top:calc(var(--y)*var(--R) - var(--b)/2);width:var(--b);height:var(--b);padding:0;border:0;border-radius:50%;background:#14161ae6;color:var(--paper);box-shadow:0 0 0 1.5px #ffffff40,0 3px 12px #0006;pointer-events:auto;cursor:pointer;touch-action:none;transition:opacity .15s,transform .15s,visibility .15s}
+#fan button:nth-of-type(1){--x:-1;--y:0}#fan button:nth-of-type(2){--x:-.707;--y:-.707}#fan button:nth-of-type(3){--x:0;--y:-1;background:var(--paper);color:var(--ink2)}#fan button:nth-of-type(4){--x:.707;--y:-.707}#fan button:nth-of-type(5){--x:1;--y:0}
+#fan button.no,#fan.off button{opacity:0;visibility:hidden;pointer-events:none;transform:translate(calc(var(--x)*-18px),calc(var(--y)*-18px)) scale(.7)}
+#fan button span{display:grid;place-items:center;height:100%}#fan button svg{display:block;width:22px;height:22px}
+#fan button.run::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(var(--amber) calc(var(--p)*360deg),#fff3 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 5px),#000 calc(100% - 4px));mask:radial-gradient(closest-side,transparent calc(100% - 5px),#000 calc(100% - 4px))}
+#fan kbd{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);min-width:20px;box-sizing:border-box;padding:3px 5px;border-radius:5px;background:var(--amber);color:var(--ink2);font:700 12px/1 var(--sans);text-align:center;text-shadow:none}
+#fan em{position:absolute;color:#fff;font:600 14px/1.15 var(--sans);white-space:nowrap;text-shadow:0 0 3px #000,0 1px 5px #000;top:50%;transform:translateY(-50%)}
+#fan button:nth-of-type(-n+2) em{right:calc(100% + 9px)}#fan button:nth-of-type(n+4) em{left:calc(100% + 9px)}#fan button:nth-of-type(3) em{top:auto;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%)}
+#fanN{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:calc(var(--R)*2 - var(--b) - 16px);color:#fff;text-align:center;font:700 15px/1.2 var(--sans)}
+body.touch #fan{--R:78px;--b:48px;left:auto;right:36px;bottom:auto;top:max(274px,calc(50% - 90px))}body.touch #fan kbd{display:none}
+body.touch #arc{clip-path:inset(0 50% 0 0)}
+body.touch #fan button{left:calc(var(--y)*var(--R) - var(--b)/2);top:calc(var(--x)*var(--R) - var(--b)/2)}
+body.touch #fan button.no,body.touch #fan.off button{transform:translate(calc(var(--y)*-18px),calc(var(--x)*-18px)) scale(.7)}
+body.touch #fan em{font-size:13px}body.touch #fan button:nth-of-type(n+2):nth-of-type(-n+4) em{top:50%;bottom:auto;left:auto;right:calc(100% + 8px);transform:translateY(-50%)}
+body.touch #fan button:nth-of-type(1) em,body.touch #fan button:nth-of-type(5) em{left:auto;right:-7px;top:calc(100% + 3px);transform:none;width:60px;white-space:normal;text-align:center;line-height:1.05}body.touch #fan button:nth-of-type(5) em{top:auto;bottom:calc(100% + 3px)}
+body.touch #fanN{width:78px;transform:translate(-56%,-50%);font-size:13px}
+/* short screens: on its side there is no room above the buttons, so it moves to their left; held upright it shrinks and sits under the map */
+@media(max-height:655px){body.touch #fan{--R:60px;--b:42px;right:80px;top:auto;bottom:354px}body.touch #fan em{font-size:12px}body.touch #fan button:nth-of-type(1) em,body.touch #fan button:nth-of-type(5) em{right:-24px}body.touch #fanN{transform:translate(-30%,-50%);font-size:12px}}
+@media(max-height:560px) and (orientation:landscape){body.touch #fan{--R:78px;--b:48px;right:262px;top:auto;bottom:128px}body.touch #fan button:nth-of-type(1) em,body.touch #fan button:nth-of-type(5) em{right:-7px}body.touch #fanN{transform:translate(-56%,-50%)}}
+/* what has just happened is written in one place in the lower half */
+#low{position:fixed;z-index:3;left:50%;top:calc(87% - 34px);transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 32px));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;text-align:center}
 #low>*{position:static;transform:none}
-body.touch #low{bottom:auto;top:54%;width:calc(100vw - 24px);max-width:none;gap:6px}body.touch #toast{align-self:flex-start;max-width:calc(100vw - 104px);text-align:left}
+body.touch #low{top:54%;width:calc(100vw - 24px);max-width:none;gap:6px}body.touch #toast{align-self:flex-start;max-width:calc(100vw - 104px);text-align:left}
 #toast{box-sizing:border-box;max-width:100%;min-height:34px;padding:6px 14px;border-radius:17px;background:#14161ac7;color:#fff;font-size:15px;font-weight:500;line-height:22px;text-shadow:none;transition:opacity .3s,visibility .3s}
 #toast b{font-weight:700}#toast span:not(:empty){margin-left:.45em;opacity:.9}#toast svg{width:17px;height:17px;vertical-align:-3px}
 #says{position:fixed;left:0;top:0;z-index:2;pointer-events:none;width:max-content;max-width:250px;text-align:center;padding:6px 12px 7px;border-radius:13px;background:var(--paper);color:var(--ink2);box-shadow:0 3px 12px #0006;transition:opacity .15s,visibility .15s}
 #says b{display:block;font:700 17px/1.15 var(--sans)}#says i{display:block;font:500 13px/1.2 var(--sans);opacity:.72;margin-top:2px}#says i:empty{display:none}
-#use{background:#14161ad9;border:0;border-radius:24px;padding:7px 16px;font-size:15px;font-weight:600;min-width:0;line-height:1.9}
-#use kbd{display:inline-block;min-width:26px;box-sizing:border-box;border:0;border-radius:5px;padding:6px 7px;margin-right:7px;background:var(--paper);color:var(--ink2);font:700 14px/1 var(--sans);text-align:center}
 #tips{right:8px;bottom:112px;display:grid;justify-items:end;gap:5px;font-size:13px;font-weight:600;text-shadow:0 0 3px #000,0 1px 6px #000;transition:opacity .3s,visibility .3s}#tips kbd{display:inline-block;min-width:22px;box-sizing:border-box;margin-left:7px;padding:4px 6px;border-radius:5px;background:var(--paper);color:var(--ink2);font:700 12px/1 var(--sans);text-align:center;text-shadow:none}body.touch #tips{display:none}
-#use .bar{height:3px;margin:6px 4px 0}
 #wname{font-size:12px;letter-spacing:.04em;font-weight:600}#ammo,#hpt{font-weight:700}
 #card h1{font-weight:800;letter-spacing:.02em}#card .sub{letter-spacing:.12em;font-weight:600}#card p{font-size:15px}
 #go{border-radius:26px;letter-spacing:.04em}#how summary,#credit summary,#cfgrow button,#stS,#bPause{border-radius:18px;font-weight:600;letter-spacing:0}
