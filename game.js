@@ -69,6 +69,7 @@ function registerBuildings(list){
     for(let i=0;i<k;i++){const ax=b[3+i*2],az=b[4+i*2],j=(i+1)%k;addSeg(ax,az,b[3+j*2],b[4+j*2]);x0=Math.min(x0,ax);x1=Math.max(x1,ax);z0=Math.min(z0,az);z1=Math.max(z1,az)}
     for(let r=Math.floor((z0+OZ)/CS);r<=Math.floor((z1+OZ)/CS);r++)for(let c=Math.floor((x0+OX)/CS);c<=Math.floor((x1+OX)/CS);c++){if(c<0||r<0||c>=GW||r>=GH)continue;(bgrid[r*GW+c]||(bgrid[r*GW+c]=[])).push(bi)}}
 }
+function buildingAt(x,z){const c=bgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(c)for(const bi of c)if(inPoly(BP[bi].slice(3),x,z))return BP[bi];return null}
 function inBuilding(x,z){
   const c=bgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(!c)return false;
   for(const bi of c){const b=BP[bi],k=(b.length-3)/2;let ins=false;
@@ -158,6 +159,53 @@ class Grid{
    gl_FragColor.rgb=mix(mix(gl_FragColor.rgb,vec3(dot(gl_FragColor.rgb,vec3(.3,.59,.11))),away*.65),vec3(.04,.062,.11),away*.42);
    gl_FragColor.rgb=mix(gl_FragColor.rgb,fc,fogFactor);}
 #endif`}
+/* ================= the height of the ground =================
+   The game itself is played on a flat map: walking, collisions, routes and y = height above the street. The real ground is added when things are drawn:
+   the blocks every shader is built from raise each vertex by the height of the ground below it, less the height where you stand. So whatever stands on
+   the street follows the slope by itself. Wide things that must stay level (buildings) have the slope taken out of their vertices first: see level().
+   height.bin comes from tools/world/height.py: a 6 m grid. Between grid points the ground is two flat triangles, the same ones here, in the shader and in the ground mesh. */
+const HG={nx:0,nz:0,x0:-1206,z0:-720,s:6,d:null,hill:null},HK={x:0,y:1,z:0},heightTex=(d,w,h)=>{const t=new THREE.DataTexture(d,w,h,THREE.RedFormat,THREE.FloatType);t.needsUpdate=true;return Object.create(t,{isTexture:{value:false}})},HT=heightTex(new Float32Array(403*241),403,241);
+function H(x,z,d=HG.d){if(!d)return 0;const fx=clamp((x-HG.x0)/HG.s,0,HG.nx-1.0001),fz=clamp((z-HG.z0)/HG.s,0,HG.nz-1.0001),i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,k=j*HG.nx+i,a=d[k],b=d[k+1],c=d[k+HG.nx],e=d[k+HG.nx+1];return u>=v?a+(b-a)*u+(e-b)*v:a+(e-c)*u+(c-a)*v}
+const up=(x,z)=>H(x,z)-HK.x;   // how much higher the ground is there than where you stand
+function heightData(buf){const a=new Int16Array(buf);HG.nx=a[0];HG.nz=a[1];HG.hill=new Float32Array(a.length-2);for(let i=2;i<a.length;i++)HG.hill[i-2]=a[i]/100;
+  {const h=H(-129,-245,HG.hill);for(let j=0;j<HG.nz;j++)for(let i=0;i<HG.nx;i++){const x=HG.x0+i*HG.s,z=HG.z0+j*HG.s;if(x>-140&&Math.hypot(x+126,z+245)<31)HG.hill[j*HG.nx+i]=h}}   // the Roman theatre has its own steps: the ground below them is level
+  HG.d=HG.hill.slice();
+  for(let j=0;j<HG.nz;j++)for(let i=0;i<HG.nx;i++){const q=inTunnel(HG.x0+i*HG.s,HG.z0+j*HG.s);if(q&&q[0]>-3&&q[0]<TUN.len+3&&Math.abs(q[1])<14)HG.d[j*HG.nx+i]=mix(TUN.h0,TUN.h1,clamp(q[0]/TUN.len,0,1))}
+  {const over=s=>rawHill(...tunnelAt(s,0));let a=0,b=TUN.len;while(a<b&&over(a)<7.5)a+=1;while(b>a&&over(b)<7.5)b-=1;if(b-a>20){TUN.a=a;TUN.b=b}}
+  const t=heightTex(HG.d,HG.nx,HG.nz);for(const k in THREE.ShaderLib)THREE.ShaderLib[k].uniforms.uHt.value=t}   // a texture of its own (not marked as one, or every material would make a copy): the placeholder has been to the graphics card by now, and its size there cannot change
+// Calle Túnel de la Alcazaba runs under the castle hill. The grid can hold only one height per spot, so there it holds the road; the hill above it is a lid (buildTunnel).
+const TUN={p:[[-46,-353],[-12,-338],[183,-257],[190,-254]],s:[0],len:0,h0:11.9,h1:5.9,w:5.4};for(let i=1;i<TUN.p.length;i++)TUN.s.push(TUN.len+=Math.hypot(TUN.p[i][0]-TUN.p[i-1][0],TUN.p[i][1]-TUN.p[i-1][1]));
+function inTunnel(x,z){let b=null,bd=900;for(let i=0;i+1<TUN.p.length;i++){const [ax,az]=TUN.p[i],[bx,bz]=TUN.p[i+1],L=TUN.s[i+1]-TUN.s[i],ux=(bx-ax)/L,uz=(bz-az)/L,t=(x-ax)*ux+(z-az)*uz,q=clamp(t,i?0:-20,i+2<TUN.p.length?L:L+20),d=(x-ax-ux*q)**2+(z-az-uz*q)**2;if(d<bd){bd=d;b=[TUN.s[i]+q,(x-ax)*-uz+(z-az)*ux]}}return b}
+function tunnelAt(s,d){let i=0;while(i+2<TUN.p.length&&s>TUN.s[i+1])i++;const [ax,az]=TUN.p[i],[bx,bz]=TUN.p[i+1],L=TUN.s[i+1]-TUN.s[i],ux=(bx-ax)/L,uz=(bz-az)/L,t=s-TUN.s[i];return[ax+ux*t-uz*d,az+uz*t+ux*d]}
+const rawHill=(x,z)=>HG.d?H(x,z,HG.hill)-H(x,z):0,onHill=(x,z)=>{const d=rawHill(x,z);if(!d||TUN.a===undefined)return 0;const q=inTunnel(x,z);return q&&q[0]>=TUN.a-.6&&q[0]<=TUN.b+.6?d:0};   // how far the hill is above the grid: 0 everywhere but over the tunnel
+// does a piece of lawn or street hang from the hill down to the road in front of a tunnel mouth?
+const hangs=vs=>TUN.a!==undefined&&vs.some(v=>onHill(v[0],v[1])>1)&&vs.some(v=>onHill(v[0],v[1])===0&&rawHill(v[0],v[1])>1);
+// Trees, palms and lamp posts are a fifth of all there is to draw and never move: their height goes into the matrix when they are placed (ground), and their material says so (fixed)
+const fixed=m=>{m.defines={...m.defines,HBAKED:''};return m},ground=(x,z)=>HG.d?H(x,z)+onHill(x,z):0;
+// takes the slope out of the vertices i0..i1 of a list x,y,z: after the lift they stand as on flat ground of height h
+function level(p,i0,i1,h){for(let i=i0;i<i1;i+=3)p[i+1]+=h-H(p[i],p[i+2])}
+{const C=THREE.ShaderChunk,L=THREE.ShaderLib,chg=(k,a,b)=>{if(!C[k].includes(a))console.error('shader block',k,'has changed');C[k]=C[k].replace(a,b)};
+  C.clipping_planes_pars_vertex+=`
+uniform highp sampler2D uHt;uniform vec3 uHk;
+#ifdef HBAKED
+float lift(vec2 p){return-uHk.x*uHk.y;}   // the height is already in the instance matrix
+#else
+float lift(vec2 p){vec2 f=clamp((p-vec2(${HG.x0}.,${HG.z0}.))/${HG.s}.,vec2(0.),vec2(401.999,239.999)),c=floor(f);f-=c;ivec2 q=ivec2(c);bool k=f.x>=f.y;
+ float a=texelFetch(uHt,q,0).r,e=texelFetch(uHt,q+ivec2(1,1),0).r,b=texelFetch(uHt,q+(k?ivec2(1,0):ivec2(0,1)),0).r;
+ return(a+(b-a)*(k?f.x:f.y)+(e-b)*(k?f.y:f.x)-uHk.x)*uHk.y;}
+#endif`;
+  chg('project_vertex','mvPosition = modelViewMatrix * mvPosition;','mvPosition = modelMatrix * mvPosition;mvPosition.y += lift(mvPosition.xz);mvPosition = viewMatrix * mvPosition;');
+  chg('worldpos_vertex','worldPosition = modelMatrix * worldPosition;','worldPosition = modelMatrix * worldPosition;worldPosition.y += lift(worldPosition.xz);');
+  L.sprite.vertexShader=L.sprite.vertexShader.replace(/vec4 mvPosition = [^;]*;/,'vec4 mvPosition = modelMatrix[3];mvPosition.y += lift(mvPosition.xz);mvPosition = viewMatrix * mvPosition;');
+  for(const k in L){L[k].uniforms.uHt={value:HT};L[k].uniforms.uHk={value:HK}}
+  // what the camera can see is decided from bounding spheres on the flat map: raise them too, and widen them by what the ground does below them
+  const F=THREE.Frustum.prototype,is=F.intersectsSphere,S=new THREE.Sphere();F.intersectsObject=function(o){let m=o.userData.hl;const still=!o.matrixAutoUpdate;   // things that never move keep their sphere and what the ground does below it
+    if(!m||!still){const b=o.boundingSphere!==undefined?(o.boundingSphere===null&&o.computeBoundingSphere(),o.boundingSphere):(o.geometry.boundingSphere===null&&o.geometry.computeBoundingSphere(),o.geometry.boundingSphere);S.copy(b).applyMatrix4(o.matrixWorld);
+      if(!HG.d||!o.parent)return is.call(this,S);const c=S.center,y=c.y*HK.y;if(!m)m=o.userData.hl={x:NaN,z:0,y:0,r:0,lo:0,hi:0};
+      if(o.material&&o.material.defines&&o.material.defines.HBAKED!==undefined)m.lo=m.hi=0;
+      else if(m.x!==c.x||m.z!==c.z){const r=Math.min(S.radius,260),n=r<9?[0]:[-1,-.5,0,.5,1];m.lo=1e9;m.hi=-1e9;for(const a of n)for(const b of n){const h=H(c.x+a*r,c.z+b*r);if(h<m.lo)m.lo=h;if(h>m.hi)m.hi=h}if(r<9)m.hi+=1}
+      m.x=c.x;m.z=c.z;m.y=y+(m.lo+m.hi)/2;m.r=S.radius+(m.hi-m.lo)/2+1}
+    const y=(m.y-HK.x)*HK.y,P=this.planes;for(let i=0;i<6;i++){const n=P[i].normal;if(n.x*m.x+n.y*y+n.z*m.z+P[i].constant<-m.r)return false}return true}}
 const canvas=$('c');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:TOUCH,powerPreference:'high-performance'});renderer.debug.checkShaderErrors=DEBUG;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
@@ -177,9 +225,9 @@ const flashL=new THREE.PointLight(0xffb060,0,30,1.6);scene.add(flashL);
 const U={uNoise:{value:null},uWet:{value:1},uRnd:{value:null},uLM:{value:null},uLMr:{value:new THREE.Vector4(0,0,1,.62)},uTime:{value:0}};
 {const t=new THREE.DataTexture(RNDA,64,64,THREE.RedFormat,THREE.UnsignedByteType);t.minFilter=t.magFilter=THREE.NearestFilter;t.needsUpdate=true;U.uRnd.value=t}
 
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{md:{value:MOON},uEnv:{value:0},tP:{value:null},tH:{value:null},uPh:{value:0},uSky:{value:new THREE.Vector3(.16,1.35,2.)}},
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{md:{value:MOON},uEnv:{value:0},uHill:{value:1},tP:{value:null},tH:{value:null},uPh:{value:0},uSky:{value:new THREE.Vector3(.16,1.35,2.)}},
   vertexShader:'varying vec3 d;void main(){d=normalize(position);vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}',
-  fragmentShader:`uniform vec3 md,uSky;uniform float uEnv,uPh;uniform sampler2D tP,tH;varying vec3 d;float h3(vec3 p){return fract(sin(dot(p,vec3(12.98,78.23,37.72)))*43758.5);}float h1(float p){return fract(sin(p*127.1)*43758.5453);}
+  fragmentShader:`uniform vec3 md,uSky;uniform float uEnv,uPh,uHill;uniform sampler2D tP,tH;varying vec3 d;float h3(vec3 p){return fract(sin(dot(p,vec3(12.98,78.23,37.72)))*43758.5);}float h1(float p){return fract(sin(p*127.1)*43758.5453);}
     void main(){vec3 n=normalize(d);float h=n.y,hh=clamp(h,0.,1.);
       vec3 sd=vec3(-.821,0.,.571);float az=clamp(dot(normalize(vec3(n.x,1e-4,n.z)),sd)*.5+.5,0.001,1.),g=pow(az,2.6);          // 1 looking to where the sun went down
       vec3 c=mix(vec3(.085,.125,.2),vec3(.04,.075,.17),smoothstep(0.,.3,hh));c=mix(c,vec3(.016,.034,.1),smoothstep(.2,.9,hh));
@@ -192,7 +240,7 @@ const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:
       vec3 sg=floor(n*260.);float s=h3(sg);c+=vec3(.9,.95,1.)*step(.9982,s)*hh*(.4+.6*h3(sg+7.))*(1.-g*.7)*(1.-uEnv);
       float a=atan(n.x,-n.z+1e-5),el=h/max(length(n.xz),1e-3),bx=a*38.,id=floor(bx),fx=fract(bx);                    // bearing (0 north, east positive) and height above the horizon
       float ht=(.016+.05*h1(id)*h1(id*.37+2.)+.012*h1(floor(bx*.25)))*mix(.3,1.,smoothstep(-1.,-.45,cos(a)));    // low over the port and the sea to the south
-      float q1=(a-1.15)/.33,q2=(a-.55)/.5,hill=.17*exp(-q1*q1)+.05*exp(-q2*q2);                                     // the castle hill to the east-north-east
+      float q1=(a-1.15)/.33,q2=(a-.55)/.5,hill=(.17*exp(-q1*q1)+.05*exp(-q2*q2))*uHill;                                     // the castle hill to the east-north-east
       if(el<max(ht,hill)){vec3 sil=vec3(.017,.025,.044);
         if(el>ht){float wl=smoothstep(.011,0.,abs(el-hill*.86))*step(.1,hill);sil+=vec3(.55,.33,.13)*wl*(.55+.45*h1(floor(a*170.)));
           sil+=vec3(.9,.6,.3)*step(.993,h1(floor(a*300.)+floor(el*400.)*7.))*.25*step(el,hill*.7);}
@@ -228,7 +276,7 @@ let QN=QMAX,Q=QL[QN],PR=Math.min(DPR,Q.pr),shTick=0,hrK=1;
 const RHIDE=[],RU={tex:{value:new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1)},res:{value:new THREE.Vector2(1,1)},k:{value:0}};RU.tex.value.needsUpdate=true;
 const reflRT=TOUCH?null:new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType});
 function renderRefl(){if(!reflRT)return;const hid=[];for(const m of RHIDE)if(m.visible){m.visible=false;hid.push(m)}for(const r of rigs)if(r.lo.m.visible){r.lo.m.visible=false;hid.push(r.lo.m)}if(shadowM&&shadowM.visible){shadowM.visible=false;hid.push(shadowM)}
-  const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;RU.k.value=0;scene.scale.y=-1;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,cam);renderer.setRenderTarget(null);scene.scale.y=1;scene.updateMatrixWorld(true);
+  const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;RU.k.value=0;scene.scale.y=-1;HK.y=-1;renderer.setRenderTarget(reflRT);renderer.clear();renderer.render(scene,cam);renderer.setRenderTarget(null);scene.scale.y=1;HK.y=1;scene.updateMatrixWorld(true);
   renderer.shadowMap.autoUpdate=au;for(const m of hid)m.visible=true;RU.tex.value=reflRT.texture;RU.k.value=1}
 const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:TOUCH?0:4,depthTexture:TOUCH?null:new THREE.DepthTexture(4,4)}));
 if(composer.renderTarget2.depthTexture)composer.renderTarget2.depthTexture=new THREE.DepthTexture(4,4);   // three.js 0.170 clones a depth texture onto the same GPU texture: contact shadows would then read the depth they are drawing over, which draws nothing at all
@@ -301,12 +349,12 @@ function applyLevel(n){
 }
 // three.js keeps one depth material for every shadow caster and re-derives its program whenever an instanced caster follows a plain one, so instanced casters get their own.
 // Small things (lamp posts, gas bottles, shopping) only cast shadows on the levels that can afford them.
-const INSTD=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+const INSTD=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}),fixedDepth=m=>m.userData.dm||(m.userData.dm=fixed(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:m.alphaTest>0?m.map:null,alphaTest:m.alphaTest,side:m.side})));
 // Instanced meshes that share one geometry also share its vertex-array object, which three.js then sets up again every time it moves from one of them to the next;
 // each gets a geometry of its own that points at the same buffers. Tile contents never move, so their matrices are worked out once (still).
 const shareGeo=g=>{const c=new THREE.BufferGeometry();c.index=g.index;c.attributes=g.attributes;c.groups=g.groups;c.drawRange=g.drawRange;c.boundingSphere=g.boundingSphere;c.boundingBox=g.boundingBox;return c};
 function tune(root,still){root.traverse(o=>{if(o.userData.sd)o.castShadow=!!Q.det;
-  if(o.isInstancedMesh){if(o.castShadow&&!o.customDepthMaterial&&!(o.material.alphaTest>0))o.customDepthMaterial=INSTD;if(!o.userData.own&&!o.userData.sg){o.geometry=shareGeo(o.geometry);o.userData.sg=1}}
+  if(o.isInstancedMesh){if(o.castShadow&&!o.customDepthMaterial){if(o.material.defines&&o.material.defines.HBAKED!==undefined)o.customDepthMaterial=fixedDepth(o.material);else if(!(o.material.alphaTest>0))o.customDepthMaterial=INSTD}if(!o.userData.own&&!o.userData.sg){o.geometry=shareGeo(o.geometry);o.userData.sg=1}}
   if(still){o.updateMatrix();o.matrixAutoUpdate=false}})}
 
 /* ================= lights: a top-down light map carries hundreds of street lights at no per-light cost ================= */
@@ -357,7 +405,7 @@ function lit(mat,key){ // make a material receive the light map (and reflect it 
   // (the same name only where the hook writes the same GLSL), otherwise it gets a program to itself
   const prev=Object.prototype.hasOwnProperty.call(mat,'onBeforeCompile')?mat.onBeforeCompile:null,id=key?'lm:'+key:prev?'lm'+(matId++):'lm';
   mat.onBeforeCompile=(sh,r)=>{if(prev)prev(sh,r);sh.uniforms.uLM=U.uLM;sh.uniforms.uLMr=U.uLMr;
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLMp;').replace('#include <project_vertex>','{vec4 lw=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nlw=instanceMatrix*lw;\n#endif\nvLMp=(modelMatrix*lw).xyz;}\n#include <project_vertex>');
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLMp;').replace('#include <project_vertex>','{vec4 lw=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nlw=instanceMatrix*lw;\n#endif\nvLMp=(modelMatrix*lw).xyz;\n#ifdef HBAKED\nvLMp.y-=instanceMatrix[3].y;\n#endif\n}\n#include <project_vertex>');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uLM;uniform vec4 uLMr;varying vec3 vLMp;')
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         {vec3 wn=inverseTransformDirection(normal,viewMatrix),wg=inverseTransformDirection(nonPerturbedNormal,viewMatrix);vec2 lu=(vLMp.xz+wg.xz*1.3-uLMr.xy)*uLMr.z;
@@ -427,11 +475,11 @@ function buildTextures(){
 }
 function applyWet(mat){
   mat.onBeforeCompile=sh=>{sh.uniforms.uNoise=U.uNoise;sh.uniforms.uWet=U.uWet;sh.uniforms.uRefl=RU.tex;sh.uniforms.uRRes=RU.res;sh.uniforms.uRK=RU.k;
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWp=(modelMatrix*vec4(transformed,1.)).xyz;');
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWp=(modelMatrix*vec4(transformed,1.)).xyz;vWp.y=lift(vWp.xz);').replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n{vec2 g=(modelMatrix*vec4(position,1.)).xz;objectNormal=normalize(vec3((lift(g-vec2(4.,0.))-lift(g+vec2(4.,0.)))*.125*uHk.y,1.,(lift(g-vec2(0.,4.))-lift(g+vec2(0.,4.)))*.125*uHk.y));}');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uNoise;uniform float uWet;uniform sampler2D uRefl;uniform vec2 uRRes;uniform float uRK;varying vec3 vWp;float zWet;')
       .replace('#include <map_fragment>','zWet=uWet*smoothstep(.5,.6,texture2D(uNoise,vWp.xz*.011).r*.7+texture2D(uNoise,vWp.xz*.07).g*.3);\n#include <map_fragment>\ndiffuseColor.rgb*=mix(1.,.45,zWet)*(.86+.28*texture2D(uNoise,vWp.xz*.023).b);')
       .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.03,zWet);')
-      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,zWet*.94));{float fr=.1+.9*pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);totalEmissiveRadiance+=texture2D(uRefl,gl_FragCoord.xy*uRRes+normal.xy*.012).rgb*zWet*fr*uRK*.9;}')};
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,zWet*.94));{float fr=.1+.9*pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);totalEmissiveRadiance+=texture2D(uRefl,gl_FragCoord.xy*uRRes+normal.xy*.012).rgb*zWet*fr*uRK*.9*smoothstep(1.6,.25,abs(vWp.y));}')};
   return mat;
 }
 
@@ -474,7 +522,7 @@ function buildMaterials(){
   bMat.onBeforeCompile=sh=>{
     sh.uniforms.uNoise=U.uNoise;sh.uniforms.uRnd=U.uRnd;sh.uniforms.uTime=U.uTime;
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 wuv;varying vec4 vWuv;varying vec3 vWp;varying vec3 vWn;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvWuv=wuv;vWp=(modelMatrix*vec4(transformed,1.)).xyz;vWn=normal;');
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvWuv=wuv;vWp=(modelMatrix*vec4(transformed,1.)).xyz;vWp.y+=lift(vWp.xz);vWn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
       uniform sampler2D uNoise;uniform sampler2D uRnd;uniform float uTime;varying vec4 vWuv;varying vec3 vWp;varying vec3 vWn;float zGlass;vec3 zLit;
       float rnd2(float a,float b){return texelFetch(uRnd,ivec2(int(mod(a,64.)),int(mod(b,64.))),0).r;}
@@ -551,9 +599,9 @@ function buildMaterials(){
   waterMat=lit(new THREE.MeshStandardMaterial({color:0x0d3a4d,roughness:.08,metalness:.0,normalMap:TX.waterN,normalScale:new THREE.Vector2(.7,.7),envMapIntensity:1.6,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,side:THREE.DoubleSide}));
   // three.js re-derives a material's program every time it goes from an instanced mesh to a plain one (or to one with per-instance colours), so each kind of use has its own copy: same shader, same program
   const twin=m=>{const c=m.clone();c.onBeforeCompile=m.onBeforeCompile;c.customProgramCacheKey=m.customProgramCacheKey;return c};furnMatI=twin(furnMat);furnMatG=twin(furnMat);flatMatI=twin(flatMat);
-  lampPostMat=lit(new THREE.MeshStandardMaterial({color:0x15181b,roughness:.5,metalness:.7}));lampBulbMat=new THREE.MeshBasicMaterial({color:new THREE.Color(2.6,1.6,.65)});
-  coneMat=new THREE.MeshBasicMaterial({color:new THREE.Color(1,.62,.28),transparent:true,opacity:.014,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true});
-  frondMat=lit(new THREE.MeshStandardMaterial({map:TX.frond,alphaTest:.4,side:THREE.DoubleSide,roughness:.9}));trunkMat=lit(new THREE.MeshStandardMaterial({color:0x4d3c2b,roughness:1}));
+  lampPostMat=fixed(lit(new THREE.MeshStandardMaterial({color:0x15181b,roughness:.5,metalness:.7})));lampBulbMat=fixed(new THREE.MeshBasicMaterial({color:new THREE.Color(2.6,1.6,.65)}));
+  coneMat=fixed(new THREE.MeshBasicMaterial({color:new THREE.Color(1,.62,.28),transparent:true,opacity:.014,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true}));
+  frondMat=fixed(lit(new THREE.MeshStandardMaterial({map:TX.frond,alphaTest:.4,side:THREE.DoubleSide,roughness:.9})));trunkMat=fixed(lit(new THREE.MeshStandardMaterial({color:0x4d3c2b,roughness:1})));
   glowMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
   // the Christmas lights and bulb strings shimmer, each stretch on its own rhythm, with the odd bright sparkle
   glowMat.onBeforeCompile=sh=>{sh.uniforms.uTime=U.uTime;sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime;').replace('#include <color_vertex>','#include <color_vertex>\n{vec2 gc=floor(position.xz*1.6);float ph=fract(sin(dot(gc,vec2(12.9898,78.233)))*43758.5453);vColor*=.66+.34*sin(uTime*(1.4+ph*2.6)+ph*40.)+step(.985,sin(uTime*3.1+ph*90.))*.9;}')};
@@ -628,6 +676,7 @@ function buildProtos(){
   tlParts=[[new THREE.CylinderGeometry(.06,.08,3.3,8),TM(0,1.65,0),iron],[UBOX,TM(0,2.9,.14,0,.3,.9,.24),[.03,.03,.03]],[UBOX,TM(0,3.38,.14,0,.36,.05,.34),[.03,.03,.03]]];
   drumParts=[[new THREE.CylinderGeometry(.3,.3,.9,14,1,true),TM(0,.45,0),[.045,.028,.02]],[new THREE.CylinderGeometry(.3,.3,.03,14),TM(0,.02,0),[.03,.03,.03]],[new THREE.TorusGeometry(.305,.018,5,14),TM(0,.3,0,0,1,1,1,Math.PI/2),[.03,.02,.016]],[new THREE.TorusGeometry(.305,.018,5,14),TM(0,.6,0,0,1,1,1,Math.PI/2),[.03,.02,.016]],[new THREE.TorusGeometry(.3,.022,5,14),TM(0,.9,0,0,1,1,1,Math.PI/2),[.02,.015,.012]]];
   GEO.post=toGeo(mergeGeo([[new THREE.CylinderGeometry(.045,.07,3.9,8),TM(0,1.95,0),[1,1,1]],[new THREE.CylinderGeometry(.09,.11,.5,8),TM(0,.25,0),[1,1,1]],[UBOX,TM(0,4.02,0,0,.34,.05,.34),[1,1,1]],[UBOX,TM(0,4.5,0,0,.4,.06,.4),[1,1,1]],[new THREE.ConeGeometry(.2,.18,4),TM(0,4.62,0,Math.PI/4),[1,1,1]]]));
+  GEO.postLo=GEO.post;
   if(PROPS){// street furniture modelled in Blender replaces the box-and-cylinder stand-ins
     const mk=a=>a.map(p=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(p.n,3));return[g,new THREE.Matrix4(),p.c]});
     benchParts=mk(PROPS.bench);chairParts=mk(PROPS.chair);tableParts=mk(PROPS.table);parasolParts=mk(PROPS.parasol);binParts=mk(PROPS.bin);GEO.post=toGeo(mergeGeo(mk(PROPS.post)))}
@@ -649,22 +698,35 @@ let TREE=null,PROPS=null;
 let farolaG=null;
 function buildStatic(){
   TX.pav.repeat.set(4600/3,3600/3);TX.pavN.repeat.copy(TX.pav.repeat);
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(4600,3600),groundMat);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);RHIDE.push(ground);
+  {const S=HG.s,nx=HG.nx||2,nz=HG.nz||2,X=i=>i<0?-2300:i>=nx?2300:HG.x0+i*S,Zz=j=>j<0?-1800:j>=nz?1800:HG.z0+j*S,chunk=(i0,i1,j0,j1)=>{const w=i1-i0+1,p=[],n=[],u=[],ix=[];
+      for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const x=X(i),z=Zz(j);p.push(x,0,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)}
+      for(let j=0;j<j1-j0;j++)for(let i=0;i<w-1;i++){const a=j*w+i;ix.push(a,a+w+1,a+1,a,a+w,a+w+1)}   // both triangles share the corner nearest the north-west and the one opposite
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(ix);
+      const m=new THREE.Mesh(g,groundMat);m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m);RHIDE.push(m)};
+    for(let j=-1;j<nz;j+=61)for(let i=-1;i<nx;i+=68)chunk(i,Math.min(nx,i+68),j,Math.min(nz,j+61))}
   const A={p:[],u:[]},Pd={p:[],u:[]},F={p:[],c:[]};const line=hex('#b9b5a8'),kerb=hex('#77746e');
-  const quad=(o,ax,az,bx,bz,w,y,c,sc)=>{const ex=bx-ax,ez=bz-az,L=Math.hypot(ex,ez);if(L<.01)return;const ux=ex/L,uz=ez/L,px=-uz*w/2,pz=ux*w/2;
-    ax-=ux*w*.3;az-=uz*w*.3;bx+=ux*w*.3;bz+=uz*w*.3;const v=[[ax+px,az+pz],[bx+px,bz+pz],[bx-px,bz-pz],[ax+px,az+pz],[bx-px,bz-pz],[ax-px,az-pz]];
-    for(const q of v){o.p.push(q[0],y,q[1]);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(q[0]/sc,q[1]/sc)}};
-  for(const s of roadSegs){if(s[5]>0){quad(F,s[0],s[1],s[2],s[3],s[5]+.5,.045,kerb);quad(A,s[0],s[1],s[2],s[3],s[5],.07,null,4);
+  let hill=false;const quad=(o,ax,az,bx,bz,w,y,c,sc)=>{const ex=bx-ax,ez=bz-az,L=Math.hypot(ex,ez);if(L<.01)return;const ux=ex/L,uz=ez/L,px=-uz*w/2,pz=ux*w/2;
+    ax-=ux*w*.3;az-=uz*w*.3;bx+=ux*w*.3;bz+=uz*w*.3;const n=Math.ceil((L+w*.6)/3),m0=w>2?Math.ceil(w/3):1,v=[],pt=(t,k)=>[ax+(bx-ax)*t+px*k,az+(bz-az)*t+pz*k];   // cut into pieces, 3 m at the smallest, but only where the ground bends
+    let m=1;for(let i=0;i<=n&&m<m0;i++){const A=pt(i/n,-1),B=pt(i/n,1),h0=ground(...A),h1=ground(...B);for(const k of[-.5,0,.5])if(Math.abs(ground(...pt(i/n,k))-h0-(h1-h0)*(k+1)/2)>.012){m=m0;break}}
+    const cuts=[0];for(let i=0;i<n;){let e=i+1;grow:while(e<n){for(const k of[-1,0,1]){const h0=ground(...pt(i/n,k)),h1=ground(...pt((e+1)/n,k));for(let q=i+.5;q<e+1;q+=.5)if(Math.abs(ground(...pt(q/n,k))-h0-(h1-h0)*(q-i)/(e+1-i))>.012)break grow}e++}cuts.push(i=e)}
+    const at=(i,j)=>pt(cuts[i]/n,1-2*j/m);
+    for(let i=0;i+1<cuts.length;i++)for(let j=0;j<m;j++)if(!(hill&&hangs([at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)])))v.push(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j),at(i+1,j+1),at(i,j+1));
+    for(const q of v){o.p.push(q[0],hill?y+onHill(q[0],q[1]):y,q[1]);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(q[0]/sc,q[1]/sc)}};
+  for(const s of roadSegs){hill=!/Túnel de la Alcazaba/.test(W.names[s[4]]);if(s[5]>0){quad(F,s[0],s[1],s[2],s[3],s[5]+.5,.045,kerb);quad(A,s[0],s[1],s[2],s[3],s[5],.07,null,4);
       const L=Math.hypot(s[2]-s[0],s[3]-s[1]);if(s[5]>=7&&L>6){const ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;for(let d=1;d+2<L;d+=6)quad(F,s[0]+ux*d,s[1]+uz*d,s[0]+ux*(d+2),s[1]+uz*(d+2),.13,.09,line)}}
     else quad(Pd,s[0],s[1],s[2],s[3],s[4]===LARIOS?9:3.4,.03,null,3.2)}
-  const poly=(arr,y,c,o)=>{const con=[];for(let i=0;i<arr.length;i+=2)con.push(new THREE.Vector2(arr[i],arr[i+1]));
+  const poly=(arr,y,c,o,fl)=>{const con=[];for(let i=0;i<arr.length;i+=2)con.push(new THREE.Vector2(arr[i],arr[i+1]));
     for(const f0 of THREE.ShapeUtils.triangulateShape(con,[])){const A=con[f0[0]],B=con[f0[1]],C=con[f0[2]],f=((B.y-A.y)*(C.x-A.x)-(B.x-A.x)*(C.y-A.y))<0?[f0[0],f0[2],f0[1]]:f0;   // every triangle faces up
-      for(const vi of f){o.p.push(con[vi].x,y,con[vi].y);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(con[vi].x/18,con[vi].y/18)}}};
+      const put=(a,b,d,k)=>{const l=[Math.hypot(a[0]-b[0],a[1]-b[1]),Math.hypot(b[0]-d[0],b[1]-d[1]),Math.hypot(d[0]-a[0],d[1]-a[1])],i=l.indexOf(Math.max(...l));
+        const bend=()=>{for(const [p,q] of[[a,b],[b,d],[d,a],[a,[(b[0]+d[0])/2,(b[1]+d[1])/2]]]){const h0=ground(...p),h1=ground(...q),n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1])/3);for(let e=1;e<n;e++)if(Math.abs(ground(p[0]+(q[0]-p[0])*e/n,p[1]+(q[1]-p[1])*e/n)-h0-(h1-h0)*e/n)>.015)return true}return false};
+        if(l[i]>5&&k<16&&fl===undefined&&(l[i]>30||bend())){const [p,q,r]=i===0?[a,b,d]:i===1?[b,d,a]:[d,a,b],m=[(p[0]+q[0])/2,(p[1]+q[1])/2];put(p,m,r,k+1);put(m,q,r,k+1);return}
+        if(hangs([a,b,d]))return;for(const v of[a,b,d]){o.p.push(v[0],fl===undefined?y+onHill(v[0],v[1]):y+fl-H(v[0],v[1]),v[1]);if(c)o.c.push(c[0],c[1],c[2]);else o.u.push(v[0]/18,v[1]/18)}};put(...f.map(vi=>[con[vi].x,con[vi].y]),0)}};
   const Gr={p:[],u:[]};for(const p of W.p)poly(p,.05,null,Gr);TX.grass.repeat.set(7,7);TX.grassN.repeat.set(7,7);
-  const mk=(o,mat)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(o.p,3));if(o.c)g.setAttribute('color',new THREE.Float32BufferAttribute(o.c,3));if(o.u)g.setAttribute('uv',new THREE.Float32BufferAttribute(o.u,2));
-    const N=new Float32Array(o.p.length);for(let i=1;i<N.length;i+=3)N[i]=1;g.setAttribute('normal',new THREE.BufferAttribute(N,3));const m=new THREE.Mesh(g,mat);m.receiveShadow=true;scene.add(m);RHIDE.push(m);return m};
+  const mk=(o,mat)=>{const S=new Map();for(let i=0;i<o.p.length;i+=9){const k=Math.floor((o.p[i]+o.p[i+3]+o.p[i+6])/1500)+'_'+Math.floor((o.p[i+2]+o.p[i+5]+o.p[i+8])/1500);let q=S.get(k);if(!q)S.set(k,q={p:[],c:o.c&&[],u:o.u&&[]});for(let j=0;j<9;j++){q.p.push(o.p[i+j]);if(o.c)q.c.push(o.c[i+j])}if(o.u)for(let j=i/3*2;j<i/3*2+6;j++)q.u.push(o.u[j])}for(const q of S.values())mk1(q,mat)};   // in 500 m squares: only what is near gets drawn
+  const mk1=(o,mat)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(o.p,3));if(o.c)g.setAttribute('color',new THREE.Float32BufferAttribute(o.c,3));if(o.u)g.setAttribute('uv',new THREE.Float32BufferAttribute(o.u,2));
+    const N=new Float32Array(o.p.length);for(let i=1;i<N.length;i+=3)N[i]=1;g.setAttribute('normal',new THREE.BufferAttribute(N,3));const m=new THREE.Mesh(g,mat);m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m);RHIDE.push(m);return m};
   mk(A,asphMat);mk(Pd,pedMat);mk(F,flatMat);const grassM=lit(new THREE.MeshStandardMaterial({map:TX.grass,normalMap:TX.grassN,normalScale:new THREE.Vector2(1.3,1.3),roughness:1,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,side:THREE.DoubleSide}));mk(Gr,grassM);
-  const Wt={p:[],u:[]};for(const w of W.w)poly(w,.08,null,Wt);for(const w of W.sea)poly(w,.08,null,Wt);mk(Wt,waterMat);
+  const Wt={p:[],u:[]};for(const w of W.w){let h=0;for(let i=0;i<w.length;i+=2)h+=H(w[i],w[i+1])*2/w.length;poly(w,.08,null,Wt,h)}for(const w of W.sea)poly(w,.08,null,Wt,0);mk(Wt,waterMat);
   {// the cathedral's west front on Plaza del Obispo, from written descriptions: two storeys and three bays between paired columns, deep round arches, the finished north tower (84 m) and the stump of the south one
     const C={pos:[],nor:[],col:[]},PT=[],st=[.8,.73,.6],st2=[.7,.63,.5],dk=[.045,.04,.035],wd=[.2,.12,.07],pk=[.56,.36,.33],ir=[.05,.05,.055];
     const bx=(cx,cy,cz,hx,hy,hz,c)=>obox(C,cx,cy,cz,0,1,-1,0,hz,hx,hy,c||st),cyl=(x,y,z,r,h,c,n=10,r2)=>PT.push([new THREE.CylinderGeometry(r2===undefined?r:r2,r,h,n),TM(x,y,z),c||st]);
@@ -691,8 +753,8 @@ function buildStatic(){
     bx(sx0,20,sz0,6.6,20,6.6);for(const a of[-1,1])for(const b of[-1,1])bx(sx0+a*6.6,20,sz0+b*6.6,.55,20,.55,st2);bx(sx0,40.3,sz0,7.3,.3,7.3,st2);bx(sx0,43,sz0,5.6,2.4,5.6);
     for(const a of[-1,1])for(const b of[-1,1])for(const o of[-.6,.6])cyl(sx0+a*5.9+(a*b>0?o:0),47.4,sz0+b*5.9+(a*b>0?0:o),.4,4.2+(a+b)*.5,st2,8);
     const mg=mergeGeo(PT);for(const k of['pos','nor','col'])for(const v of mg[k])C[k].push(v);
-    const cm=new THREE.Mesh(toGeo(C),lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,emissive:0x6a4c26,emissiveIntensity:.5,fog:false,side:THREE.DoubleSide})));cm.castShadow=true;scene.add(cm)}
-  {// Roman theatre (1st century BC) at the foot of the Alcazaba: the half-circle of stepped seating cut into the hill, the marble orchestra, the stage in front
+    const cm=new THREE.Mesh(toGeo(C),lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92,emissive:0x6a4c26,emissiveIntensity:.5,fog:false,side:THREE.DoubleSide})));cm.castShadow=true;scene.add(cm);levelMesh(cm,H(-416,-120))}
+  {const n0=scene.children.length;// Roman theatre (1st century BC) at the foot of the Alcazaba: the half-circle of stepped seating cut into the hill, the marble orchestra, the stage in front
     const tl=new THREE.TextureLoader(),ld=u=>{const t=tl.load(u);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t},sm=ld('models/tx_stone.jpg');sm.colorSpace=THREE.SRGBColorSpace;TX.stone=sm;
     const stM=lit(new THREE.MeshStandardMaterial({map:sm,normalMap:(TX.stoneN=ld('models/tx_stonen.jpg')),normalScale:new THREE.Vector2(1.4,1.4),roughness:.95,emissive:0x6a4a26,emissiveIntensity:.75,side:THREE.DoubleSide}));
     const uvs=(ge,su,sv)=>{const u=ge.attributes.uv;for(let i=0;i<u.count;i++)u.setXY(i,u.getX(i)*su,u.getY(i)*sv);return ge},add=(ge,mat,x,y,z,ry)=>{const m=new THREE.Mesh(ge,mat);m.position.set(x,y,z);if(ry)m.rotation.y=ry;m.castShadow=m.receiveShadow=true;scene.add(m);return m};
@@ -703,7 +765,8 @@ function buildStatic(){
     for(const a of[.52,1.05,1.57,2.09,2.62]){const g2=uvs(new THREE.BoxGeometry(1.1,.5,19.5),.4,6);const m=add(g2,stM,cx+Math.sin(a)*18.6,3.3,cz+Math.cos(a)*18.6,a);m.rotation.x=-.297}                     // the stairways that divide the seating into wedges
     add(uvs(new THREE.BoxGeometry(8,1.1,44),3,.5),stM,cx-5.2,.55,cz);add(new THREE.BoxGeometry(7.4,.08,43),lit(new THREE.MeshStandardMaterial({color:0x6b4a2c,roughness:.8})),cx-5.2,1.14,cz);
     for(let k=-5;k<=5;k++)add(uvs(new THREE.BoxGeometry(.5,1.3,1.6),.3,.5),stM,cx-1.05,.65,cz+k*3.9);
-    for(const sz of[-1,1]){add(uvs(new THREE.BoxGeometry(11,4.6,1.2),4,1.5),stM,cx+3.5,2.3,cz+sz*22.6);add(uvs(new THREE.BoxGeometry(1.3,6.5,1.3),.5,2),stM,cx-9.6,3.25,cz+sz*22.6)}}
+    for(const sz of[-1,1]){add(uvs(new THREE.BoxGeometry(11,4.6,1.2),4,1.5),stM,cx+3.5,2.3,cz+sz*22.6);add(uvs(new THREE.BoxGeometry(1.3,6.5,1.3),.5,2),stM,cx-9.6,3.25,cz+sz*22.6)}
+    for(const m of scene.children.slice(n0))levelMesh(m,H(cx-3,cz))}
   let fountain=null;
   {// Plaza de la Constitución: the Renaissance marble fountain, and December's tree of lights
     const mb=lit(new THREE.MeshStandardMaterial({map:TX.ped,color:0x8f8a80,roughness:.62})),fw=new THREE.MeshStandardMaterial({color:0x0a222b,roughness:.3,normalMap:TX.waterN,normalScale:new THREE.Vector2(.5,.5),envMapIntensity:.6}),P2=a=>a.map(([r,y])=>new THREE.Vector2(r,y));fountain=(fx,fz)=>{const put2=(ge,mat,y)=>{const m=new THREE.Mesh(ge,mat);m.position.set(fx,y||0,fz);m.castShadow=m.receiveShadow=true;scene.add(m);return m};
@@ -833,17 +896,18 @@ function buildStatic(){
   let tg=null,lg=null,lmat=null;
   if(TREE){const F3=(a,n)=>new THREE.Float32BufferAttribute(a,n);tg=new THREE.BufferGeometry();lg=new THREE.BufferGeometry();tg.setAttribute('position',F3(TREE.t.p,3));tg.setAttribute('normal',F3(TREE.t.n,3));tg.setIndex(TREE.t.i);
     lg.setAttribute('position',F3(TREE.l.p,3));lg.setAttribute('normal',F3(TREE.l.n,3));lg.setAttribute('uv',F3(TREE.l.u,2));lg.setIndex(TREE.l.i);
-    const lm=new THREE.TextureLoader().load('models/leaf.png');lm.colorSpace=THREE.SRGBColorSpace;lm.anisotropy=4;lmat=lit(new THREE.MeshStandardMaterial({map:lm,alphaTest:.45,side:THREE.DoubleSide,roughness:.9}))}
-  const fbM=lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1})),fbT=new THREE.CylinderGeometry(.16,.26,1,7),buckets=new Map(),bk=(x,z)=>{const k=Math.floor(x/150)+'_'+Math.floor(z/150);let b=buckets.get(k);if(!b)buckets.set(k,b={p:[],l:[]});return b};
-  for(const s of palms)bk(s[0],s[1]).p.push(s);for(const s of leafy)bk(s[0],s[1]).l.push(s);
+    const lm=new THREE.TextureLoader().load('models/leaf.png');lm.colorSpace=THREE.SRGBColorSpace;lm.anisotropy=4;lmat=fixed(lit(new THREE.MeshStandardMaterial({map:lm,alphaTest:.45,side:THREE.DoubleSide,roughness:.9})))}
+  const fbM=fixed(lit(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}))),fbT=new THREE.CylinderGeometry(.16,.26,1,7),buckets=new Map(),bk=(x,z)=>{const k=Math.floor(x/150)+'_'+Math.floor(z/150);let b=buckets.get(k);if(!b)buckets.set(k,b={p:[],l:[]});return b};
+  const clearOf=s=>{const q=HG.d&&onHill(s[0],s[1])===0&&inTunnel(s[0],s[1]);return!(q&&Math.abs(q[1])<8)};   // none in the road at the mouths of the tunnel
+  for(const s of palms)if(clearOf(s))bk(s[0],s[1]).p.push(s);for(const s of leafy)if(clearOf(s))bk(s[0],s[1]).l.push(s);
   for(const b of buckets.values()){   // one batch per 150 m square, so whole groves drop out of view at once
     if(b.p.length){const pt=new THREE.InstancedMesh(GEO.palmT,trunkMat,b.p.length),pf=new THREE.InstancedMesh(GEO.frond,frondMat,b.p.length);
-      b.p.forEach(([X,Z,H],i)=>{const h=H||rnd(8,13);d.position.set(X,h/2,Z);d.scale.set(1,h,1);d.rotation.set(0,0,0);d.updateMatrix();pt.setMatrixAt(i,d.matrix);d.position.y=h;const s=rnd(.9,1.25);d.scale.set(s,s,s);d.rotation.y=rnd(6);d.updateMatrix();pf.setMatrixAt(i,d.matrix)});
-      for(const m of[pt,pf]){m.castShadow=true;m.receiveShadow=true;scene.add(m)}}
+      b.p.forEach(([X,Z,B],i)=>{const h=B||rnd(8,13),y=ground(X,Z);d.position.set(X,y+h/2,Z);d.scale.set(1,h,1);d.rotation.set(0,0,0);d.updateMatrix();pt.setMatrixAt(i,d.matrix);d.position.y=y+h;const s=rnd(.9,1.25);d.scale.set(s,s,s);d.rotation.y=rnd(6);d.updateMatrix();pf.setMatrixAt(i,d.matrix)});
+      for(const m of[pt,pf]){m.castShadow=true;m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m)}}
     if(b.l.length){const n=b.l.length,lt=new THREE.InstancedMesh(tg||fbT,trunkMat,n),lc=new THREE.InstancedMesh(lg||cg,lmat||fbM,n);
-      b.l.forEach(([X,Z,B],i)=>{if(tg){const s=(B||1)*rnd(.8,1.15);d.position.set(X,0,Z);d.rotation.set(0,rnd(6.28),0);d.scale.set(s,s*rnd(.9,1.15),s);d.updateMatrix();lt.setMatrixAt(i,d.matrix);lc.setMatrixAt(i,d.matrix);lc.setColorAt(i,col.setHSL(.24+rnd(.06),.4,.55+rnd(.25)))}
-        else{const h=rnd(3,4.8),r=rnd(2.3,3.6);d.rotation.set(0,0,0);d.position.set(X,h/2,Z);d.scale.set(1.2,h,1.2);d.updateMatrix();lt.setMatrixAt(i,d.matrix);d.position.set(X,h+r*.55,Z);d.scale.set(r,r,r);d.rotation.y=rnd(6);d.updateMatrix();lc.setMatrixAt(i,d.matrix);lc.setColorAt(i,col.setHSL(.26+rnd(.05),.5,.42+rnd(.16)))}});
-      for(const m of[lt,lc]){m.castShadow=true;m.receiveShadow=true;scene.add(m)}}}
+      b.l.forEach(([X,Z,B],i)=>{if(tg){const s=(B||1)*rnd(.8,1.15);d.position.set(X,ground(X,Z),Z);d.rotation.set(0,rnd(6.28),0);d.scale.set(s,s*rnd(.9,1.15),s);d.updateMatrix();lt.setMatrixAt(i,d.matrix);lc.setMatrixAt(i,d.matrix);lc.setColorAt(i,col.setHSL(.24+rnd(.06),.4,.55+rnd(.25)))}
+        else{const h=rnd(3,4.8),r=rnd(2.3,3.6);d.rotation.set(0,0,0);d.position.set(X,ground(X,Z)+h/2,Z);d.scale.set(1.2,h,1.2);d.updateMatrix();lt.setMatrixAt(i,d.matrix);d.position.set(X,ground(X,Z)+h+r*.55,Z);d.scale.set(r,r,r);d.rotation.y=rnd(6);d.updateMatrix();lc.setMatrixAt(i,d.matrix);lc.setColorAt(i,col.setHSL(.26+rnd(.05),.5,.42+rnd(.16)))}});
+      for(const m of[lt,lc]){m.castShadow=true;m.receiveShadow=true;m.matrixAutoUpdate=false;scene.add(m)}}}
   const fc=document.createElement('canvas');fc.width=64;fc.height=64;const fx=fc.getContext('2d');fx.fillStyle='#c79a16';fx.fillRect(0,0,64,64);fx.fillStyle='#141414';
   for(let i=-64;i<128;i+=32){fx.beginPath();fx.moveTo(i,64);fx.lineTo(i+16,64);fx.lineTo(i+80,0);fx.lineTo(i+64,0);fx.fill()}
   for(const [x0,z0,w,dp] of [[0,-HZ,HX*2,1],[0,HZ,HX*2,1],[-HX,0,1,HZ*2],[HX,0,1,HZ*2]]){
@@ -1193,7 +1257,7 @@ function getOn(s){P.sc=s;s.v=0;s.st=0;propScoot(s,false);s.lie=false;P.x=s.x;P.z
 function getOff(fall){const s=P.sc;if(!s)return;const sa=Math.sin(s.a),ca=Math.cos(s.a);P.sc=null;SCR.visible=false;s.lie=!!fall;if(fall){s.x+=ca*.5-sa*.2;s.z+=-sa*.5-ca*.2;s.a+=rnd(.3,1)}propScoot(s,true);setScoot(s);if(!fall){P.x-=ca*.5;P.z+=sa*.5;collide(P,.4)}s.v=0;P.speed=0}
 function fallOff(v){const s=P.sc;P.dvx=Math.sin(s.a)*v*.5;P.dvz=Math.cos(s.a)*v*.5;P.by=s.a;getOff(true);P.dn=.001;P.rel=0;sfx.sheet();shake=Math.max(shake,.2);evt(P.x,P.z,12,.2,'bang');alertNear(P.x,P.z,18,14,true);hurtP(4+(v-FALLV)*1.8)}
 const DNT=1.5,dnF=()=>P.dn<.4?P.dn/.4:P.dn<.7?1:Math.max(0,1-(P.dn-.7)/(DNT-.7));   // down in under half a second, back on your feet a second later
-function ride(dt,ix,iy){const s=P.sc,v0=s.v,hb=keys.Space?1:0;s.v+=(iy>0?(v0<0?9:5.2*(1-(v0/SCV)**2)):iy<0?(v0>0?-9:-2.2*(1+v0/1.4)):0)*Math.abs(iy)*dt;s.v-=s.v*((iy?0:.35)+hb*4+(P.grab>0?2.2:0))*dt;if(Math.abs(s.v)<.05&&!iy)s.v=0;
+function ride(dt,ix,iy){const s=P.sc,v0=s.v,hb=keys.Space?1:0;s.v+=(iy>0?(v0<0?9:5.2*(1-(v0/SCV)**2)):iy<0?(v0>0?-9:-2.2*(1+v0/1.4)):0)*Math.abs(iy)*dt;s.v-=s.v*((iy?0:.35)+hb*4+(P.grab>0?2.2:0))*dt;if(Math.abs(s.v)>.3||iy)s.v-=grade(P.x,P.z,Math.sin(s.a),Math.cos(s.a))*8*dt;if(Math.abs(s.v)<.05&&!iy)s.v=0;s.v=clamp(s.v,-2,SCV*1.35);
   s.st+=(ix-s.st)*Math.min(1,dt*7);s.a-=s.st*clamp(s.v/2.2,-1,1)*(2.5-.16*Math.abs(s.v))*dt;const sa=Math.sin(s.a),ca=Math.cos(s.a),e={x:P.x+sa*s.v*dt,z:P.z+ca*s.v*dt},x=e.x,z=e.z,sp=Math.abs(s.v);collide(e,.3);
   const px=e.x-x,pz=e.z-z,pm=Math.hypot(px,pz);P.x=e.x;P.z=e.z;let hit=0;if(pm>1e-4){const al=Math.abs((px*sa+pz*ca)/pm);if(al>.55)hit=1;else s.v*=1-Math.min(.5,pm*3)}
   if(Math.abs(P.x)>HX-1.6||Math.abs(P.z)>HZ-1.6)s.v*=.5;
@@ -1205,6 +1269,33 @@ function ride(dt,ix,iy){const s=P.sc,v0=s.v,hb=keys.Space?1:0;s.v+=(iy>0?(v0<0?9
   s.nt=(s.nt||0)-dt;if(s.nt<=0){s.nt=.5;if(sp>2)alertNear(P.x,P.z,5,10,true)}}
 function updRide(dt){if(!SCM)return;if(P.dn>0){P.dn+=dt;const k=Math.exp(-4*dt);P.x+=P.dvx*dt;P.z+=P.dvz*dt;P.dvx*=k;P.dvz*=k;collide(P,.4);if(P.dn>=DNT)P.dn=0}
   if(SND.engine&&SND.engine.length){SND.hum=SND.engine;const v=P.sc?Math.abs(P.sc.v):0;loop('hum',v>.3?.012+v*.004:0,1.5+v*.16,500+v*90)}}
+/* ---------- Calle Túnel de la Alcazaba ----------
+   The road runs level through a cutting in the height grid. Over it go the walls and vault of the tunnel and a lid: the real surface of the hill, drawn by itself.
+   Nobody can be on the hill and in the tunnel at the same spot, so the strip of hill above is fenced off. */
+function levelMesh(root,h){root.updateWorldMatrix(true,true);const v=new THREE.Vector3(),inv=new THREE.Matrix4();root.traverse(o=>{if(!o.geometry||o.isInstancedMesh)return;const g=o.geometry=o.geometry.clone(),p=g.attributes.position;inv.copy(o.matrixWorld).invert();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);v.y+=h-H(v.x,v.z);v.applyMatrix4(inv);p.setXYZ(i,v.x,v.y,v.z)}p.needsUpdate=true;g.boundingSphere=null})}
+function buildTunnel(){if(TUN.a===undefined)return;const {a,b}=TUN;
+  const w=TUN.w,O=22,C={pos:[],nor:[],col:[]},E={pos:[],nor:[],col:[]},wall=[.58,.55,.49],tile=[.42,.44,.44],roof=[.2,.19,.185],stone=[.5,.43,.33];
+  const quad=(o,A,B,D,F,n,c)=>{for(const q of[A,B,D,A,D,F]){o.pos.push(...q);o.nor.push(...n);o.col.push(...c)}},at=(s,d,y)=>{const [x,z]=tunnelAt(s,d);return[x,y,z]};
+  const cs=[[-w,0],[-w,1.3],[-w,3.3]];for(let i=1;i<10;i++){const t=Math.PI*(1-i/10);cs.push([Math.cos(t)*w,3.3+2.3*Math.sin(t)])}cs.push([w,3.3],[w,1.3],[w,0]);
+  for(let s=a;s<b-.01;s+=4){const e=Math.min(b,s+4);for(let i=0;i+1<cs.length;i++){const [d0,y0]=cs[i],[d1,y1]=cs[i+1],l=Math.hypot(d1-d0,y1-y0),nd=(y1-y0)/l,ny=-(d1-d0)/l,p=tunnelAt(s,0),q=tunnelAt(s,1),n=[(q[0]-p[0])*nd,ny,(q[1]-p[1])*nd];quad(C,at(s,d0,y0),at(e,d0,y0),at(e,d1,y1),at(s,d1,y1),n,Math.max(y0,y1)<=1.31?tile:Math.max(y0,y1)<=3.31?wall:roof)}
+    for(const d of[-2,2])quad(E,at(s+.8,d-.12,5.25),at(s+2.6,d-.12,5.25),at(s+2.6,d+.12,5.25),at(s+.8,d+.12,5.25),[0,-1,0],[5,4.2,2.8]);addSeg(...[at(s,-w,0),at(e,-w,0)].flatMap(q=>[q[0],q[2]]));addSeg(...[at(s,w,0),at(e,w,0)].flatMap(q=>[q[0],q[2]]));
+    for(const d of[-O,O]){addSeg(...[at(s,d,0),at(e,d,0)].flatMap(q=>[q[0],q[2]]));const k=at(s,d,0),m=at(e,d,0),L=Math.hypot(m[0]-k[0],m[2]-k[2]);obox(C,(k[0]+m[0])/2,.55,(k[2]+m[2])/2,(m[0]-k[0])/L,(m[2]-k[2])/L,(m[2]-k[2])/L,-(m[0]-k[0])/L,L/2+.1,.2,.75,stone)}}
+  // the two mouths: a stone front with an arch, up to the surface of the hill
+  for(const [s,f] of[[a,-1],[b,1]]){const arch=d=>{const q=Math.abs(d)>=w?-1:3.3+2.3*Math.sqrt(1-(d/w)**2);return q},p=tunnelAt(s,0),q=tunnelAt(s+f,0),n=[q[0]-p[0],0,q[1]-p[1]];
+    for(let d=-O;d<O-.01;d+=.6){const e=d+.6,m=(d+e)/2,lo=Math.abs(m)<w?1:0,top=x=>{const [X,Z]=tunnelAt(s,x);return onHill(X,Z)+1},y0=lo?arch(clamp(d,-w+.001,w-.001)):-1.5,y1=lo?arch(clamp(e,-w+.001,w-.001)):-1.5;
+      quad(C,at(s,d,y0),at(s,e,y1),at(s,e,top(e)),at(s,d,top(d)),n,stone);quad(C,at(s,d,top(d)),at(s,e,top(e)),at(s-f*.7,e,top(e)),at(s-f*.7,d,top(d)),[0,1,0],[.56,.49,.39]);if(lo)quad(C,at(s+f*.18,d,y0),at(s+f*.18,e,y1),at(s+f*.18,e,y1+.55),at(s+f*.18,d,y0+.55),n,[.62,.56,.45])}
+    for(const g of[-1,1]){const k=at(s,g*w,0),m=at(s,g*O,0);addSeg(k[0],k[2],m[0],m[2])}}
+  const cm=new THREE.Mesh(toGeo(C),detailMat);cm.castShadow=cm.receiveShadow=true;scene.add(cm);scene.add(new THREE.Mesh(toGeo(E),new THREE.MeshBasicMaterial({vertexColors:true}))) ;
+  {const p=[],n=[],u=[],ix=[],S=Math.ceil((b-a)/3),D=16;for(let i=0;i<=S;i++)for(let j=0;j<=D;j++){const [x,z]=tunnelAt(a+(b-a)*i/S,-24+j*48/D);p.push(x,onHill(x,z)+.02,z);n.push(0,1,0);u.push((x+2300)/4600,(1800-z)/3600)}for(let i=0;i<S;i++)for(let j=0;j<D;j++){const k=i*(D+1)+j;ix.push(k,k+1,k+D+2,k,k+D+2,k+D+1,k,k+D+2,k+1,k,k+D+1,k+D+2)}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(ix);const m=new THREE.Mesh(g,groundMat);m.castShadow=m.receiveShadow=true;scene.add(m)}
+  // ways over the hill end at the fence: take them out of the map people walk by, and the points between fence and tunnel too
+  const near=[],dead=new Set();for(let i=0;i<NX.length;i++){const q=inTunnel(NX[i],NZ[i]);if(!q)continue;near.push(i);if(q[0]>a&&q[0]<b&&Math.abs(q[1])>w-.3&&Math.abs(q[1])<O+.3)dead.add(i)}
+  for(const i of near)for(const k of ADJ[i].slice())if(dead.has(i)||dead.has(k)||!los(NX[i],NZ[i],NX[k],NZ[k])){ADJ[i]=ADJ[i].filter(v=>v!==k);ADJ[k]=ADJ[k].filter(v=>v!==i)}
+  // the one footpath up to Gibralfaro from the centre dips inside the fence for 30 m: here it follows the outside of it
+  {let u=-1,v=-1;for(const i of near){if(dead.has(i))continue;if(Math.hypot(NX[i]+20,NZ[i]+366)<4)u=i;if(Math.hypot(NX[i]-11,NZ[i]+354)<4)v=i}if(u>=0&&v>=0&&los(NX[u],NZ[u],NX[v],NZ[v])){ADJ[u]=[...ADJ[u],v];ADJ[v]=[...ADJ[v],u];TUN.link=true}}
+  if(dead.size){for(const M of[nodesByTile,ngrid])M.forEach((L,k)=>{if(L&&L.some(v=>dead.has(v))){const f=L.filter(v=>!dead.has(v));if(M===ngrid)M[k]=f;else M.set(k,f)}})}}
+function tunnelTile(t,LT){if(TUN.a===undefined)return;for(let s=TUN.a+6;s<TUN.b;s+=13){const [x,z]=tunnelAt(s,0);if(tkey(x,z)===t.k)LT(x,z,12,[255,216,165],{a:.9})}}
+const overTunnel=(x,z)=>{if(TUN.a===undefined)return false;const q=inTunnel(x,z);return!!q&&q[0]>TUN.a&&q[0]<TUN.b&&Math.abs(q[1])>TUN.w&&Math.abs(q[1])<22.4};
 /* ================= tiles (streamed) ================= */
 const tiles=new Map();const props=[];let activeNodes=[];let tilesDirty=true;
 function addProp(p){props.push(p);const c0=Math.floor((p.x-p.r+OX)/CS),c1=Math.floor((p.x+p.r+OX)/CS),r0=Math.floor((p.z-p.r+OZ)/CS),r1=Math.floor((p.z+p.r+OZ)/CS);
@@ -1245,7 +1336,7 @@ function loadTile(t){
 function unloadTile(t){
   t.state='idle';tilesDirty=true;LM.dirty=true;t.mv=null;for(let i=LOOSE.length-1;i>=0;i--)if(LOOSE[i].tile===t)rmLoose(LOOSE[i]);
   if(t.group){scene.remove(t.group);t.group.traverse(o=>{if(o.geometry&&o.userData.own)o.geometry.dispose();else if(o.userData.sg){o.geometry.attributes={};o.geometry.index=null;o.geometry.dispose()}if(o.isInstancedMesh)o.dispose();if(o.material&&o.material.map&&o.userData.ownMat){o.material.map.dispose();o.material.dispose()}});t.group=null}
-  if(t.props){for(const p of t.props)p.gone=true;t.props=null}t.lights=null;t.dyn=null;t.em=null;t.tl=null;t.carMesh=null;t.fires=null;t.poles=null;t.flk=null;t.flkM=null;t.ix=null;t.seats=null;t.cars=null;
+  if(t.props){for(const p of t.props)p.gone=true;t.props=null}t.lights=null;t.dyn=null;t.em=null;t.tl=null;t.carMesh=null;t.fires=null;t.poles=null;t.flk=null;t.flkM=null;t.post=null;t.ix=null;t.seats=null;t.cars=null;
   {const c0=Math.max(0,Math.floor((-HX+t.i*TS+OX)/CS)-1),c1=Math.min(GW-1,Math.floor((-HX+(t.i+1)*TS+OX)/CS)+1),r0=Math.max(0,Math.floor((-HZ+t.j*TS+OZ)/CS)-1),r1=Math.min(GH-1,Math.floor((-HZ+(t.j+1)*TS+OZ)/CS)+1);
    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++){const a=pgrid[r*GW+c];if(a)pgrid[r*GW+c]=a.filter(p=>!p.gone)}}
   for(let i=props.length-1;i>=0;i--)if(props[i].gone&&props[i].tile===t)props.splice(i,1);
@@ -1265,7 +1356,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   if(data.b.length){
     const T={p:[],n:[],c:[],w:[],u:[]},D={pos:[],nor:[],col:[]},RL={p:[],n:[],u:[]};
     const rquad=(a,b,y0,y1,nx,nz)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])/1.3;RL.p.push(a[0],y0,a[1],b[0],y0,b[1],b[0],y1,b[1],a[0],y0,a[1],b[0],y1,b[1],a[0],y1,a[1]);RL.u.push(0,0,L,0,L,1,0,0,L,1,0,1);for(let q=0;q<6;q++)RL.n.push(nx,0,nz)};
-    for(const b of data.b){yield;
+    for(const b of data.b){yield;const v0=[T.p.length,D.pos.length,RL.p.length,NS.p.length];
       if((b[0]===365||b[0]===35)&&b[3]<-90&&b[3]>-150&&b[4]<-210&&b[4]>-285)continue;
       if(b[0]===848&&Math.abs(b[3]-90.3)<3&&Math.abs(b[4]-542.9)<3)continue;
       const id=b[0],h=b[1],k=(b.length-3)/2,bs=id%64;let area=0;const con=[];
@@ -1306,6 +1397,9 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
         u0+=L}
       for(const f of THREE.ShapeUtils.triangulateShape(con,[])){const A=con[f[0]],Bq=con[f[1]],Cq=con[f[2]],o=((Bq.x-A.x)*(Cq.y-A.y)-(Bq.y-A.y)*(Cq.x-A.x))>0?[f[0],f[2],f[1]]:f;
         for(const vi of o){T.p.push(con[vi].x,h,con[vi].y);T.n.push(0,1,0);T.c.push(rc[0],rc[1],rc[2]);T.w.push(-1000,0,h,0);T.u.push(con[vi].x/3,con[vi].y/3)}}
+      // on a slope the house stays level: at the middle height of its corners, with the walls carried down to the street on the low side
+      let lo=1e9,hi=-1e9;for(let i=0;i<k;i++){const q=H(b[3+i*2],b[4+i*2],HG.hill||undefined);lo=Math.min(lo,q);hi=Math.max(hi,q)}
+      b.base=null;if(hi-lo>1||onHill(b[3],b[4])>1){const m=b.base=(lo+hi)/2;for(let i=v0[0];i<T.p.length;i+=3){const q=m-H(T.p[i],T.p[i+2]);if(T.p[i+1]===0){const y=Math.min(-.3,q-.3);T.p[i+1]=y;const w=i/3*4;if(T.w[w]>-500)T.w[w+1]=y-q;T.u[i/3*2+1]=(y-q)/3}else T.p[i+1]+=q}level(D.pos,v0[1],D.pos.length,m);level(RL.p,v0[2],RL.p.length,m);level(NS.p,v0[3],NS.p.length,m)}
     }
     yield;const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(T.p,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(T.n,3));
@@ -1343,7 +1437,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
       cx.fillStyle='#fff3d6';cx.font='bold 32px Georgia,serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(label,col*512+256,row*64+34,484);
       const bw=clamp(label.length*.2+.8,1.8,4.8)/2,bx=wx+nx*.3,bz=wz+nz*.3,y0=2.9,y1=3.42;
       const u0=col*.5,u1=u0+.5,v1=1-row*64/cv.height,v0=1-(row+1)*64/cv.height;
-      SP.push(bx-tx*bw,y0,bz-tz*bw, bx+tx*bw,y0,bz+tz*bw, bx+tx*bw,y1,bz+tz*bw, bx-tx*bw,y0,bz-tz*bw, bx+tx*bw,y1,bz+tz*bw, bx-tx*bw,y1,bz-tz*bw);
+      const sp0=SP.length;SP.push(bx-tx*bw,y0,bz-tz*bw, bx+tx*bw,y0,bz+tz*bw, bx+tx*bw,y1,bz+tz*bw, bx-tx*bw,y0,bz-tz*bw, bx+tx*bw,y1,bz+tz*bw, bx-tx*bw,y1,bz-tz*bw);{const hb=buildingAt(wx-nx*.5,wz-nz*.5);if(hb&&hb.base)level(SP,sp0,SP.length,hb.base)}
       SU.push(u0,v0,u1,v0,u1,v1,u0,v0,u1,v1,u0,v1);for(let q2=0;q2<6;q2++)SN.push(nx,0,nz);
       LT(x,z,9,[255,190,120],{a:.7});
     });
@@ -1376,7 +1470,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   const bench=(x,z,ya)=>{for(const [gq,mm,c] of benchParts)FP.push([gq,TM(x,0,z,ya).multiply(mm),c]);statics(x,z,.6,.48);for(const o of[-.43,.43])t.seats.push({x:x+Math.cos(ya)*o,z:z-Math.sin(ya)*o,yaw:ya,by:null,bench:true})};
   const bin=(x,z)=>{const fa=FP.length;for(const [gq,mm,c] of binParts)FP.push([gq,TM(x,0,z).multiply(mm),c]);t.ix.push({k:'bin',x,z,done:false,mv:lift('bin',x,z,0,fa,statics(x,z,.3,.9))});
     const h=hash(x*2.7+z*1.9);if(h<.5)FP.push([GEO.sack,TM(x+.42,.17,z+.12,h*9,1,.62,1),[.03,.03,.035]]);if(h<.2)FP.push([GEO.sack,TM(x+.2,.15,z+.5,h*5,.85,.55,.9),[.05,.05,.04]])};
-  const freeAt=(x,z,R)=>{if(inBuilding(x,z)||onRoute(x,z,1.5+R)||nearStop(x,z,.9+R)||nearRack(x,z,R))return false;const a=pgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(a)for(const p of a)if(!p.gone&&(p.x-x)**2+(p.z-z)**2<(R+p.r)**2)return false;return true};
+  const freeAt=(x,z,R)=>{if(inBuilding(x,z)||overTunnel(x,z)||onRoute(x,z,1.5+R)||nearStop(x,z,.9+R)||nearRack(x,z,R))return false;const a=pgrid[Math.floor((z+OZ)/CS)*GW+Math.floor((x+OX)/CS)];if(a)for(const p of a)if(!p.gone&&(p.x-x)**2+(p.z-z)**2<(R+p.r)**2)return false;return true};
   const pts=[];
   for(let q=0;q<nodes.length;q+=3){const i=nodes[q];let bd=9,bx=0,bz=0;
     for(let a=0;a<8;a++){const dx=Math.cos(a*Math.PI/4),dz=Math.sin(a*Math.PI/4),dd=rayWalls(NX[i],NZ[i],dx,dz,9);if(dd<bd){bd=dd;bx=dx;bz=dz}}
@@ -1409,9 +1503,9 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
     for(let k=0;k<n;k++)FP.push([UBOX,TM(x+k*.12,.17+k*.33,z+k*.07,h*6+k*.4,.5-k*.05,.33,.4-k*.04),k%2?[.4,.29,.17]:[.47,.35,.2]])}
   for(const l of parkLamps())if(l[2]===t.k){pts.push([l[0],l[1],0]);statics(l[0],l[1],.14)}   // lamps among the trees of the park
   if(pts.length){const post=new THREE.InstancedMesh(GEO.post,lampPostMat,pts.length),bulb=new THREE.InstancedMesh(GEO.bulb,lampBulbMat,pts.length),cone=new THREE.InstancedMesh(GEO.cone,coneMat,pts.length);
-    pts.forEach(([x,z,wm],i)=>{d.rotation.set(0,0,0);d.scale.set(1,1,1);d.position.set(x,0,z);d.updateMatrix();post.setMatrixAt(i,wm?zeroM:d.matrix);d.position.y=wm?3.98:4.26;d.updateMatrix();bulb.setMatrixAt(i,d.matrix);d.position.y=wm?3.92:4.2;d.updateMatrix();cone.setMatrixAt(i,d.matrix);
+    pts.forEach(([x,z,wm],i)=>{const y=ground(x,z);d.rotation.set(0,0,0);d.scale.set(1,1,1);d.position.set(x,y,z);d.updateMatrix();post.setMatrixAt(i,wm?zeroM:d.matrix);d.position.y=y+(wm?3.98:4.26);d.updateMatrix();bulb.setMatrixAt(i,d.matrix);d.position.y=y+(wm?3.92:4.2);d.updateMatrix();cone.setMatrixAt(i,d.matrix);
       const fk=hash(x*7.7+z*3.1)<.08,L=LT(x,z,15,[255,176,92],fk?{a:.85,dyn:'flick'}:{a:.85});t.poles.push({x,z,busy:!!wm,wall:!!wm,h:2.3,fk,ph:L.ph,i,L,y:wm?3.98:4.26,off:false});bulb.setColorAt(i,col.setRGB(1,1,1));cone.setColorAt(i,col);if(fk)t.flk.push({i,ph:L.ph})});t.flkM={bulb,cone};
-    post.castShadow=true;post.userData.sd=1;cone.renderOrder=3;g.add(post,bulb,cone)}
+    post.castShadow=true;post.userData.sd=1;cone.renderOrder=3;g.add(post,bulb,cone);t.post={m:post,far:null}}
   yield;
   // traffic lights
   const tls=tlByTile.get(t.k);
@@ -1432,15 +1526,15 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
   // palms lining the avenues
   const pal=[];
   for(const s of segs){if(s[5]<8)continue;const L=Math.hypot(s[2]-s[0],s[3]-s[1]),ux=(s[2]-s[0])/L,uz=(s[3]-s[1])/L;
-    for(let dd=4;dd<L&&pal.length<60;dd+=13)for(const side of[-1,1]){const x=s[0]+ux*dd-uz*side*(s[5]/2+1.7),z=s[1]+uz*dd+ux*side*(s[5]/2+1.7);if(inBuilding(x,z)||Math.abs(x)>HX-3||Math.abs(z)>HZ-3||onRoute(x,z,1.7)||nearStop(x,z,1.4)||nearRack(x,z,.5))continue;pal.push([x,z,7+hash(x+z)*4])}}
+    for(let dd=4;dd<L&&pal.length<60;dd+=13)for(const side of[-1,1]){const x=s[0]+ux*dd-uz*side*(s[5]/2+1.7),z=s[1]+uz*dd+ux*side*(s[5]/2+1.7);if(inBuilding(x,z)||Math.abs(x)>HX-3||Math.abs(z)>HZ-3||onRoute(x,z,1.7)||nearStop(x,z,1.4)||nearRack(x,z,.5)||onHill(x,z)>.5)continue;pal.push([x,z,7+hash(x+z)*4])}}
   if(pal.length){const pt=new THREE.InstancedMesh(GEO.palmT,trunkMat,pal.length),pf=new THREE.InstancedMesh(GEO.frond,frondMat,pal.length);
-    pal.forEach(([x,z,h],i)=>{d.position.set(x,h/2,z);d.scale.set(1,h,1);d.rotation.set(0,0,0);d.updateMatrix();pt.setMatrixAt(i,d.matrix);d.position.y=h;d.scale.set(1,1,1);d.rotation.y=h*3;d.updateMatrix();pf.setMatrixAt(i,d.matrix);statics(x,z,.25)});
+    pal.forEach(([x,z,h],i)=>{const y=ground(x,z);d.position.set(x,y+h/2,z);d.scale.set(1,h,1);d.rotation.set(0,0,0);d.updateMatrix();pt.setMatrixAt(i,d.matrix);d.position.y=y+h;d.scale.set(1,1,1);d.rotation.y=h*3;d.updateMatrix();pf.setMatrixAt(i,d.matrix);statics(x,z,.25)});
     pt.castShadow=pf.castShadow=true;g.add(pt,pf)}
   // litter
   if(nodes.length){const n=Math.min(TOUCH?110:340,nodes.length*4),pm=new THREE.InstancedMesh(GEO.paper,flatMatI,n);
     for(let i=0;i<n;i++){const nd=nodes[(i*13)%nodes.length];d.position.set(NX[nd]+(hash(i*1.1+nd)-.5)*9,.12+i*.0004,NZ[nd]+(hash(i*2.3+nd)-.5)*9);d.rotation.set(0,hash(i)*6,0);const s=.18+hash(i*5)*.3;d.scale.set(s,1,s*1.4);d.updateMatrix();pm.setMatrixAt(i,d.matrix);const v=.25+hash(i*9)*.5,fl=hash(i*4.7);if(fl<.1)pm.setColorAt(i,col.setRGB(.5,.08,.06));else if(fl<.17)pm.setColorAt(i,col.setRGB(.55,.42,.08));else if(fl<.22)pm.setColorAt(i,col.setRGB(.1,.2,.4));else pm.setColorAt(i,col.setRGB(v,v*.97,v*.9))}
     g.add(pm)}
-  portTile(t,statics,LT,freeAt);stopTile(t,statics,LT,FP);rackTile(t,FP,statics);
+  portTile(t,statics,LT,freeAt);stopTile(t,statics,LT,FP);rackTile(t,FP,statics);tunnelTile(t,LT);
   // boxes: deliveries left beside shop doors, and stacks on the quays and round the market
   for(const s of t.ix)if(s.k==='shop'&&!s.big){const q=hash(s.x*7.1+s.z*2.3);if(q>.3)continue;const sg=q<.15?1:-1,x=s.x-s.nx*.33-s.nz*1.25*sg,z=s.z-s.nz*.33+s.nx*1.25*sg;if(freeAt(x,z,.3))stack(x,z,Math.atan2(s.nx,s.nz),hash(s.x+s.z*3),1+Math.floor(q*9.9))}
   for(const n of nodes){const nm=nodeName[n]>=0?W.names[nodeName[n]]:'';if(!/Atarazanas|Muelle|Puerto/.test(nm)||hash(n*2.7)>.3)continue;const e={x:NX[n]+(hash(n*3.3)-.5)*5,z:NZ[n]+(hash(n*4.1)-.5)*5};if(inBuilding(e.x,e.z))continue;collide(e,.45);if(freeAt(e.x,e.z,.4))stack(e.x,e.z,hash(n)*6,hash(n*1.3),2+(hash(n*5.9)>.5?1:0))}
@@ -1455,7 +1549,7 @@ function* buildTile(t,data){   // a generator: each yield is a point where the w
 }
 const emC=new THREE.Color();
 function updateEmissives(time){ // blinking hazards, beacons, traffic lights
-  for(const t of tiles.values()){if(t.state!=='ready'||tileDist(t)>140)continue;
+  for(const t of tiles.values()){if(t.state!=='ready')continue;const td=tileDist(t);if(t.post&&t.post.m.userData.sg){const q=t.post,far=td>60;if(far!==q.far){q.far=far;q.hi=q.hi||q.m.geometry;q.lo=q.lo||shareGeo(GEO.postLo);q.m.geometry=far?q.lo:q.hi}}if(td>140)continue;   // lamp posts of the next streets are a simpler model
     if(t.em){const {im,list}=t.em;let ch=false;for(let i=0;i<list.length;i++){const e=list[i];if(e.kind==='on'&&!e.car.off&&e.done)continue;e.done=1;let m=1;
         if(e.car.off)m=0;else if(e.kind==='haz')m=(time*1.4+e.ph)%1<.5?1:.02;else if(e.kind==='bcnA')m=Math.sin(time*13+e.ph*6)>0?1:.03;else if(e.kind==='bcnB')m=Math.sin(time*13+e.ph*6)>0?.03:1;
         im.setColorAt(i,emC.setRGB(e.c[0]*m,e.c[1]*m,e.c[2]*m));ch=true}if(ch)im.instanceColor.needsUpdate=true}
@@ -1912,7 +2006,7 @@ function say(q,line){line=line.replace(/^“|”$/g,'');const m=/^Voy a (.+)\.$/
   SAY.q=q;SAY.t=clamp(.9+line.length*.055,1.3,4);e.classList.remove('off')}
 function sayAt(dt){if(SAY.t<=0)return;const e=$('says'),q=SAY.q;SAY.t-=dt;if(SAY.t<=0){e.classList.add('off');return}
   if(q&&!q.gone){SAY.x=q.x;SAY.z=q.z;SAY.y=(q.state==='dead'?.6:1.9)*(q.s||1)+(q.cl||0)}   // follows the head; stays where it was if they are gone
-  v3.set(SAY.x,SAY.y,SAY.z).project(cam);const W=innerWidth,H=innerHeight,back=v3.z>1,d=Math.hypot(SAY.x-cam.position.x,SAY.z-cam.position.z),k=clamp(1.05-d/60,.72,1);
+  v3.set(SAY.x,SAY.y+up(SAY.x,SAY.z),SAY.z).project(cam);const W=innerWidth,H=innerHeight,back=v3.z>1,d=Math.hypot(SAY.x-cam.position.x,SAY.z-cam.position.z),k=clamp(1.05-d/60,.72,1);
   let x=(v3.x*.5+.5)*W,y=(-v3.y*.5+.5)*H;if(back){x=x<W/2?W-70:70;y=H*.4}   // behind you: pinned to the side they are on
   e.style.transform=`translate(${clamp(x,90,W-90)}px,${clamp(y,70,H-90)}px) translate(-50%,-100%) scale(${k.toFixed(2)})`}
 // toast(text, ms, who): one line under the action prompt. Quoted words go to the speaker's bubble; "A: b" gets a bold start; things picked up lead with their icon
@@ -2100,7 +2194,9 @@ function walkTo(q,n){const px=NX[n]-q.x,pz=NZ[n]-q.z,l=Math.hypot(px,pz)||1,ln=q
 function trySit(q){const t=tileOf(q.x,q.z);if(!t||t.state!=='ready'||!t.seats)return false;let b=null,bd=150;for(const s of t.seats){if(s.by)continue;const e=(s.x-q.x)**2+(s.z-q.z)**2;if(e<bd){bd=e;b=s}}
   if(!b)return false;b.by=q;q.seat=b;q.state='sit';q.pose=0;q.sitT=rnd(15,70);q.wait=14;return true}
 // walk towards a point: ease up to speed, and steer round whoever is in the way (pass on the right, slow down behind someone slower)
-function go(q,tx,tz,sp,dt,acc){let dx=tx-q.x,dz=tz-q.z;const l=Math.hypot(dx,dz);if(l<.05){q.v=0;return l}dx/=l;dz/=l;let sx=0,sz=0,block=0;
+// the climb ahead, as a fraction (.1: ten metres up in a hundred), and what it does to somebody on foot
+const grade=(x,z,dx,dz)=>HG.d?(H(x+dx*1.5,z+dz*1.5)-H(x-dx*1.5,z-dz*1.5))/3:0,slow=g=>g>0?Math.max(.55,1-g*1.5):Math.min(1.1,1-g*.5);
+function go(q,tx,tz,sp,dt,acc){let dx=tx-q.x,dz=tz-q.z;const l=Math.hypot(dx,dz);if(l<.05){q.v=0;return l}dx/=l;dz/=l;sp*=slow(grade(q.x,q.z,dx,dz));let sx=0,sz=0,block=0;
   pG.near(q.x,q.z,1,o=>{if(o===q||o.cl>0)return;const ex=o.x-q.x,ez=o.z-q.z,e2=ex*ex+ez*ez;if(e2>3.3||e2<1e-4)return;const f=ex*dx+ez*dz;if(f<.05)return;
     const e=Math.sqrt(e2),lat=-ex*dz+ez*dx;if(Math.abs(lat)>.75)return;const w=1-e/1.82,sg=lat>.03?-1:1;sx+=-dz*sg*w;sz+=dx*sg*w;if(e<.9&&Math.abs(lat)<.42&&o.sp<q.v+.3)block=Math.max(block,w)});
   if(sx||sz){dx+=sx*.9;dz+=sz*.9;const n=Math.hypot(dx,dz)||1;dx/=n;dz/=n}
@@ -2287,7 +2383,7 @@ function exitCar(){const c=P.car;if(!c)return;P.car=null;P.hid=false;c.v=0;if(c.
 // Arcade driving: throttle and brake on forward/back, steering scaled by speed, three probes along the body against walls and street furniture.
 // Whatever is in front gets hit: the infected take damage with speed, people try to get out of the way, and the car pays for every impact.
 function drive(dt,ix,iy){const c=P.car,T=CARS[c.type];if(c.dead||!c.mesh)return;const hb=keys.Space?1:0,v0=c.v,bus=!!c.bus;if(bus)busCrew(c);knockScoots(c,T);
-  const acc=bus?(iy>0?(c.v>=0?3.4*(1-c.v/15):8):iy<0?(c.v>0?-8:-2*(1+c.v/4)):0):iy>0?(c.v>=0?7.5*(1-c.v/21):15):iy<0?(c.v>0?-16:-5*(1+c.v/7)):0;c.v+=acc*Math.abs(iy)*dt;c.v-=c.v*(.32+hb*2.8)*dt;if(Math.abs(c.v)<.05&&!iy)c.v=0;c.v=clamp(c.v,-7,21);
+  const acc=bus?(iy>0?(c.v>=0?3.4*(1-c.v/15):8):iy<0?(c.v>0?-8:-2*(1+c.v/4)):0):iy>0?(c.v>=0?7.5*(1-c.v/21):15):iy<0?(c.v>0?-16:-5*(1+c.v/7)):0;c.v+=acc*Math.abs(iy)*dt;c.v-=c.v*(.32+hb*2.8)*dt;if(Math.abs(c.v)>.3||iy)c.v-=grade(c.x,c.z,Math.sin(c.a),Math.cos(c.a))*(bus?5:7)*dt;if(Math.abs(c.v)<.05&&!iy)c.v=0;c.v=clamp(c.v,-7,bus?16:23);
   c.st+=(ix-c.st)*Math.min(1,dt*(bus?3:6));if(bus){const a0=c.a;c.a-=c.st*clamp(c.v/6,-1,1)*(.95-.035*Math.abs(c.v))*dt;c.x+=(Math.sin(c.a)-Math.sin(a0))*AX_R;c.z+=(Math.cos(c.a)-Math.cos(a0))*AX_R;shoveCars(c)}   // a bus turns about its back axle
   else c.a-=c.st*clamp(c.v/5,-1,1)*(1.8-.05*Math.abs(c.v))*dt;
   const sa=Math.sin(c.a),ca=Math.cos(c.a),o=T.L/2-T.W/2*.9,r=T.W/2+.05;c.x+=sa*c.v*dt;c.z+=ca*c.v*dt;let px=0,pz=0,tq=0;
@@ -2383,15 +2479,17 @@ function enterCyl(rx,rz,dx,dz,sl,oy,r,y0,h){const m=rx*dx+rz*dz;if(m<C0||m-r>CB)
 const NEAR={p:[],z:[],q:[],a:[]};
 function gather(ox,oz,dx,dz,k){const f=(L,O)=>{O.length=0;for(const e of L){const rx=e.x-ox,rz=e.z-oz,m=rx*dx+rz*dz;if(m>-2&&m<93&&Math.abs(rx*dz-rz*dx)<1.6+k*Math.max(0,m))O.push(e)}};f(props,NEAR.p);f(zombies,NEAR.z);f(people,NEAR.q);f(flowA,NEAR.a)}
 // from a point, along a unit direction, up to max metres. from: ignore anything nearer than this. skip: whoever is shooting. low: ignore cars and street furniture nearer than this (police shoot over their own)
-function castShot(H,ox,oy,oz,ux,uy,uz,max,from,skip,low,near){
-  const hl=Math.max(.05,Math.hypot(ux,uz)),dx=ux/hl,dz=uz/hl,sl=uy/hl;let v;C0=(from||0)*hl;CB=max*hl;H.kind='';H.e=null;H.head=false;
-  if(sl<-.002&&oy/-sl<CB){CB=oy/-sl;H.kind='ground'}
-  v=rayWalls(ox,oz,dx,dz,CB);if(v<CB){CB=v;H.kind='wall'}
-  for(const p of near?NEAR.p:props){if(p.gone||!(p.own?!p.own.dead&&!p.own.gone:p.car))continue;const rx=p.x-ox,rz=p.z-oz;if(low&&rx*rx+rz*rz<low*low)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,p.car||p.hit>1?p.r:p.hit,p.y||0,p.hh||1.5);if(v>=0){CB=v;H.kind='prop';H.e=p}}
-  for(const z of near?NEAR.z:zombies){if(z.dead||z===skip)continue;const rx=z.x-ox,rz=z.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(z,true);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='z';H.e=z;H.head=oy+sl*Math.min(v+BB.r*.6,Math.max(v,rx*dx+rz*dz))>BB.hd}}
-  for(const q of near?NEAR.q:people){if(q.state==='dead'||q.state==='bus'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y,BB.h);if(v>=0){CB=v;H.kind='q';H.e=q;H.head=false}}
-  for(const a of near?NEAR.a:flowA){const rx=a.x-ox,rz=a.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,.32,0,1.78);if(v>=0){CB=v;H.kind='f';H.e=a;H.head=false}}
-  H.t=CB/hl;H.x=ox+dx*CB;H.y=Math.max(.03,oy+sl*CB);H.z=oz+dz*CB;return H}
+function castShot(Ht,ox,oy,oz,ux,uy,uz,max,from,skip,low,near){
+  let EH=0;const hl=Math.max(.05,Math.hypot(ux,uz)),dx=ux/hl,dz=uz/hl,sl=uy/hl;let v;C0=(from||0)*hl;CB=max*hl;Ht.kind='';Ht.e=null;Ht.head=false;
+  const o0=up(ox,oz);oy+=o0;   // heights along the ray, like the picture, are measured from where you stand
+  if(HG.d){let a=0;for(let t=Math.max(.5,C0);t<CB;t+=a<20?1.5:3){a=t;if(oy+sl*t<up(ox+dx*t,oz+dz*t)){let p=Math.max(0,t-3),q=t;for(let i=0;i<7;i++){const m=(p+q)/2;if(oy+sl*m<up(ox+dx*m,oz+dz*m))q=m;else p=m}CB=q;Ht.kind='ground';break}}}
+  else if(sl<-.002&&oy/-sl<CB){CB=oy/-sl;Ht.kind='ground'}
+  v=rayWalls(ox,oz,dx,dz,CB);if(v<CB){CB=v;Ht.kind='wall'}
+  for(const p of near?NEAR.p:props){if(p.gone||!(p.own?!p.own.dead&&!p.own.gone:p.car))continue;const rx=p.x-ox,rz=p.z-oz;if(low&&rx*rx+rz*rz<low*low)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,p.car||p.hit>1?p.r:p.hit,(p.y||0)+up(p.x,p.z),p.hh||1.5);if(v>=0){CB=v;Ht.kind='prop';Ht.e=p}}
+  for(const z of near?NEAR.z:zombies){if(z.dead||z===skip)continue;const rx=z.x-ox,rz=z.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(z,true);EH=up(z.x,z.z);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y+EH,BB.h);if(v>=0){CB=v;Ht.kind='z';Ht.e=z;Ht.head=oy+sl*Math.min(v+BB.r*.6,Math.max(v,rx*dx+rz*dz))>BB.hd+EH}}
+  for(const q of near?NEAR.q:people){if(q.state==='dead'||q.state==='bus'||q===P.host||q===skip)continue;const rx=q.x-ox,rz=q.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;bodyBox(q,false);EH=up(q.x,q.z);v=enterCyl(rx,rz,dx,dz,sl,oy,BB.r,BB.y+EH,BB.h);if(v>=0){CB=v;Ht.kind='q';Ht.e=q;Ht.head=false}}
+  for(const a of near?NEAR.a:flowA){const rx=a.x-ox,rz=a.z-oz;if(Math.abs(rx*dz-rz*dx)>.6)continue;v=enterCyl(rx,rz,dx,dz,sl,oy,.32,up(a.x,a.z),1.78);if(v>=0){CB=v;Ht.kind='f';Ht.e=a;Ht.head=false}}
+  Ht.t=CB/hl;Ht.x=ox+dx*CB;Ht.z=oz+dz*CB;Ht.y=Math.max(.03,oy+sl*CB-up(Ht.x,Ht.z));return Ht}
 /* ---------- camera rig and aiming: the shot goes where the crosshair points ---------- */
 const CAMS={x:0,y:2,z:0,fx:0,fy:0,fz:1,d:3},AIM={tx:0,ty:1.4,tz:0,z:null,q:null,head:false,dist:50};
 let camD=3;
@@ -2401,9 +2499,9 @@ function camPose(dt){
   const px=P.x+rx*sh,pz=P.z+rz*sh,py=P.car?(P.car.bus?4.9:2.15):1.6+P.cl*.8+P.y*.75-P.crK*.55,want0=P.sc?4.1:P.car?(P.car.bus?11.5:6.6):mix(innerWidth<innerHeight?3.4:3.0,1.5,P.aimK),hd=want0*cp;
   const wd=rayWalls(px,pz,-sy,-cy,hd+.45),want=Math.max(.35,hd>1e-3?want0*Math.min(1,(wd-.4)/hd):want0);
   camD=want<camD?want:camD+(want-camD)*Math.min(1,dt*5);
-  CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3,py-sp*camD);CAMS.d=camD;
+  CAMS.fx=sy*cp;CAMS.fy=sp;CAMS.fz=cy*cp;CAMS.x=px-CAMS.fx*camD;CAMS.z=pz-CAMS.fz*camD;CAMS.y=Math.max(.3+up(CAMS.x,CAMS.z),py-sp*camD);CAMS.d=camD;
   // what is under the crosshair?
-  castShot(AH,CAMS.x,CAMS.y,CAMS.z,CAMS.fx,CAMS.fy,CAMS.fz,120,camD+.1,null);const t=Math.max(AH.t,camD+1.2);
+  castShot(AH,CAMS.x,CAMS.y-up(CAMS.x,CAMS.z),CAMS.z,CAMS.fx,CAMS.fy,CAMS.fz,120,camD+.1,null);const t=Math.max(AH.t,camD+1.2);
   AIM.z=AH.kind==='z'&&AH.t<90?AH.e:null;AIM.q=AH.kind==='q'||AH.kind==='f'?AH.e:null;AIM.head=!!AIM.z&&AH.head;
   AIM.tx=CAMS.x+CAMS.fx*t;AIM.ty=CAMS.y+CAMS.fy*t;AIM.tz=CAMS.z+CAMS.fz*t;AIM.dist=t;
 }
@@ -2424,10 +2522,10 @@ function fire(){
   const M=muzzle();let tx=AIM.tx,ty=AIM.ty,tz=AIM.tz;
   // on a touch screen, bend a hip shot toward the nearest target close to the crosshair
   if(TOUCH&&!AIM.z&&!AIM.q){let ba=.12,bz=null;const a0=Math.atan2(tx-M.x,tz-M.z);for(const z of zombies){if(z.dead)continue;const dx=z.x-M.x,dz=z.z-M.z,d2=dx*dx+dz*dz;if(d2>1200)continue;let da=Math.atan2(dx,dz)-a0;da=Math.atan2(Math.sin(da),Math.cos(da));if(Math.abs(da)<ba){ba=Math.abs(da);bz=z}}
-    if(bz&&los(M.x,M.z,bz.x,bz.z)){tx=bz.x;tz=bz.z;ty=1.25*bz.s}}
+    if(bz&&los(M.x,M.z,bz.x,bz.z)){tx=bz.x;tz=bz.z;ty=1.25*bz.s+up(bz.x,bz.z)}}
   {const cx=cam.position.x,cy=cam.position.y,cz=cam.position.z;let rx=AIM.tx-cx,ry=AIM.ty-cy,rz=AIM.tz-cz;const rl=Math.hypot(rx,ry,rz)||1;rx/=rl;ry/=rl;rz/=rl;let bt=75,bl=null,bT=null;
-    for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off||lp.y===undefined)continue;const ex=lp.x-cx,ey=lp.y-cy,ez=lp.z-cz,tt=ex*rx+ey*ry+ez*rz;if(tt<1.5||tt>=bt||tt>rl+1.5)continue;const px=ex-rx*tt,py=ey-ry*tt,pz=ez-rz*tt;if(px*px+py*py+pz*pz<(.26+tt*(TOUCH?.03:.013))**2&&los(M.x,M.z,lp.x,lp.z)){bt=tt;bl=lp;bT=t}}
-    if(bl){tx=bl.x;ty=bl.y;tz=bl.z;lampOff(bT,bl)}}
+    for(const t of tiles.values())if(t.state==='ready'&&t.poles)for(const lp of t.poles){if(lp.off||lp.y===undefined)continue;const ex=lp.x-cx,ey=lp.y+up(lp.x,lp.z)-cy,ez=lp.z-cz,tt=ex*rx+ey*ry+ez*rz;if(tt<1.5||tt>=bt||tt>rl+1.5)continue;const px=ex-rx*tt,py=ey-ry*tt,pz=ez-rz*tt;if(px*px+py*py+pz*pz<(.26+tt*(TOUCH?.03:.013))**2&&los(M.x,M.z,lp.x,lp.z)){bt=tt;bl=lp;bT=t}}
+    if(bl){tx=bl.x;ty=bl.y+up(bl.x,bl.z);tz=bl.z;lampOff(bT,bl)}}
   // the round starts at the shoulder, half a metre behind the muzzle, so somebody right on top of you is in its way too
   const sx=M.x-Math.sin(P.yaw)*.55,sy=M.y,sz=M.z-Math.cos(P.yaw)*.55,dx=tx-sx,dy=ty-sy,dz=tz-sz,l0=Math.hypot(dx,dz)||1,baseA=Math.atan2(dx,dz),baseS=dy/l0,spread=mix(Wp.hip,Wp.ads,P.aimK)+P.bloom+(P.sc?.035+Math.abs(P.sc.v)*.006:P.aimK<.5?P.moving*.02:0);
   flashL.position.set(M.x,M.y+.04,M.z);flashL.intensity=420;if(player)player.mf.material.opacity=1;P.fr=rnd(6);P.fs=rnd(.7,1.15)*(Wp.pel>1?1.5:1);muzzleFx(M.x,M.y,M.z,Math.sin(baseA),Math.cos(baseA),Wp.pel>1);
@@ -2528,7 +2626,7 @@ function copAI(q,dt){q.state='cop';q.moving=0;q.sp=0;q.cyc=(q.cyc+dt*.4)%1;q.aim
   let best=null,bd=30*30;for(const z of zombies){if(z.dead||z.rise>0)continue;const d=(z.x-q.x)**2+(z.z-q.z)**2;if(d<bd){bd=d;best=z}}
   q.tg=best;if(!best||!los(q.x,q.z,best.x,best.z))return;
   if(q.aim<=0){q.aim=1.6;q.ct=rnd(.25,.4);return}   // the gun comes up first
-  q.aim=1.6;const head=Math.random()<.18,y=1.42*q.s;bodyBox(best,true);const d=Math.sqrt(bd)||1,ty=BB.y+BB.h*(head?.88:.65);let a=Math.atan2(best.x-q.x,best.z-q.z);
+  q.aim=1.6;const head=Math.random()<.18,y=1.42*q.s;bodyBox(best,true);const d=Math.sqrt(bd)||1,ty=BB.y+BB.h*(head?.88:.65)+up(best.x,best.z)-up(q.x,q.z);let a=Math.atan2(best.x-q.x,best.z-q.z);
   const lineUp=a=>{const sl=(ty-y)/d,n=1/Math.hypot(1,sl),ux=Math.sin(a),uz=Math.cos(a);castShot(SH,q.x,y,q.z,ux*n,sl*n,uz*n,60,.1,q,5);
     const px=P.x-q.x,pz=P.z-q.z,pt=px*ux+pz*uz;return SH.kind!=='q'&&SH.kind!=='f'&&!(pt>0&&pt<SH.t&&Math.abs(px*uz-pz*ux)<.6)};   // false: you or somebody else would take it
   if(!lineUp(a)){q.ct=.3;return}
@@ -2687,13 +2785,14 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
   if(P.st<=1)P.tired=true;else if(P.st>=50)P.tired=false;   // out of breath: walk until half the stamina is back, then the run resumes by itself if it is still held
   const run=input.run&&!P.cr&&!aiming&&!P.tired&&!P.host&&il>.5&&(free||iy>-.2);let sp=(run?5.6:3.1)*(P.rel>0?.9:1)*(iy<-.3&&!free?.7:1)*mix(1,.5,P.aimK);if(P.grab>0)sp*=.45;if(P.host)sp*=.72;if(P.cr)sp*=.5;if(P.carry)sp*=KIND[P.carry.kind].slow;
   P.st=clamp(P.st+(P.cl>0?-7:P.sit?30:run?-16:11)*dt,0,100);P.moving=il;P.speed=P.sc?Math.abs(P.sc.v):sp*il;
+  const gr=grade(P.x,P.z,fx*iy+rx*ix,fz*iy+rz*ix);sp*=slow(gr);if(run&&gr>.04)P.st=Math.max(0,P.st-gr*60*dt);   // uphill is slower, and running up tires you sooner
   P.x+=(fx*iy+rx*ix)*sp*dt;P.z+=(fz*iy+rz*ix)*sp*dt;
   if(!busy){const mv=free&&il>.15;let dy=(mv?Math.atan2(fx*iy+rx*ix,fz*iy+rz*ix):P.yaw)-P.by;dy=Math.atan2(Math.sin(dy),Math.cos(dy));P.by+=dy*Math.min(1,dt*(mv?9:free?3:16));P.turn=mv?dy:0;
     if(il>.2&&P.airK<.5){P.stepT-=dt*(run?3.2:P.cr?1.3:2.05)*il;if(P.stepT<=0){P.stepT=1;step1(run,P.cr)}}}if(!busy)collide(P,.4,P.y);P.x=clamp(P.x,-HX+1.5,HX-1.5);P.z=clamp(P.z,-HZ+1.5,HZ-1.5);
   P.cd-=dt;P.mcd-=dt;if(P.rel>0){P.rel-=dt;if(P.rel<=0)finishReload()}
   // recoil settles back, spread tightens
   {const r=P.rec*Math.min(1,dt*7);P.pitch-=r;P.rec-=r;P.bloom=Math.max(0,P.bloom-dt*.07)}
-  camPose(dt);updLoose(dt);updWave(dt);
+  HK.x=H(P.x,P.z);camPose(dt);updLoose(dt);updWave(dt);
   if(TOUCH&&!P.carry&&AIM.z&&P.aimK>.6&&AIM.dist<45)input.auto=true;else input.auto=false;
   if(P.carry){if(input.fire){throwIt();input.fire=input.held=false}}
   else if(input.fire||input.auto){if(P.car){honk();input.fire=false}else if(busy&&!P.sc||P.act){if(P.cl>0&&input.fire){toast('You need both hands',1200);input.fire=false}}else{fire();if(!WEAP[P.w].auto&&!TOUCH&&P.mags[P.w]>0)input.fire=false}}
@@ -2751,7 +2850,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
     const reach=.95*z.s+.3+(P.car?1.6:0),bare=z.alert>0||!P.hid;
     if(z.at){const show=z.at.show;if(tickAt(z,zdt)&&!show&&d<reach+.3&&bare){if(P.car){if(Math.abs(P.car.v)<1.5)carHit()}else if(P.cl<=1.2&&P.y<1){const h=P.host;if(h&&(z.x-P.x)*Math.sin(P.yaw)+(z.z-P.z)*Math.cos(P.yaw)>-.35*d){burst(h.x,1.3,h.z,8,0,2,3,.7);from(h.x,h.z).scream(1.2);evt(h.x,h.z,20,.5,'scream');if(--h.hp3<=0){P.host=null;bite(h,z)}}else{hurtP(z.dmg);P.grab=.5;burst(P.x,1.3,P.z,4,0,1.5,2,.5)}}}}
     if(d<reach&&bare){z.act=1;if(z.atk<=0&&!z.at){z.atk=1.1;startAt(z,CLAWS);if(Math.random()<.6)from(z.x,z.z).attack()}speed=0}else if(z.at)speed*=.35;
-    if(vl>.05&&speed>0){vx/=vl;vz/=vl;z.lp+=zdt*(1.3+z.sp*.7);if(vl>1.2){const sw=Math.sin(z.lp)*z.wob,cw=Math.cos(sw),sn=Math.sin(sw),ox=vx*cw-vz*sn;vz=vx*sn+vz*cw;vx=ox}speed*=.62+.55*Math.max(0,Math.sin(z.lp*2+1));z.roll=Math.sin(z.lp)*.1+z.lean;
+    if(vl>.05&&speed>0){vx/=vl;vz/=vl;if(!fz)speed*=slow(grade(z.x,z.z,vx,vz));z.lp+=zdt*(1.3+z.sp*.7);if(vl>1.2){const sw=Math.sin(z.lp)*z.wob,cw=Math.cos(sw),sn=Math.sin(sw),ox=vx*cw-vz*sn;vz=vx*sn+vz*cw;vx=ox}speed*=.62+.55*Math.max(0,Math.sin(z.lp*2+1));z.roll=Math.sin(z.lp)*.1+z.lean;
       z.ck=speed>2.5?'HJ':speed>1.25?'ZM':z.limp?'ZL':'ZW';z.x+=vx*speed*zdt;z.z+=vz*speed*zdt;z.cyc=(z.cyc+zdt*speed/(CLIP[z.ck].dist*z.s))%1;z.mv=1;let dy=Math.atan2(vx,vz)-z.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));z.yaw+=dy*Math.min(1,zdt*5)}
     else{z.mv=0;z.roll=z.lean+Math.sin(z.cyc*6.28)*.03;z.cyc=(z.cyc+zdt*(z.act?1.5:z.feed>0?.6:.22))%1;if(z.alert>0&&d<3){let dy=Math.atan2(dx,dz)-z.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));z.yaw+=dy*Math.min(1,dt*5);z.mv=1}}
     if(z.kx||z.kz){z.x+=z.kx*dt;z.z+=z.kz*dt;z.kx*=Math.exp(-8*dt);z.kz*=Math.exp(-8*dt);if(Math.abs(z.kx)+Math.abs(z.kz)<.02)z.kx=z.kz=0}
@@ -2862,6 +2961,7 @@ function step(dt){const dt0=dt,sf2=Q.sf*Q.sf;
 /* ================= render ================= */
 const camT=new THREE.Vector3(),v3=new THREE.Vector3(),aimDir=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0);
 function render(dt,time,rdt){
+  HK.x=H(P.x,P.z);skyMat.uniforms.uHill.value=HG.d?clamp((Math.hypot(P.x-420,P.z+500)-350)/300,0,1):1;   // the castle hill on the horizon is a picture: it goes when you come to the real one
   if(farolaG)farolaG.rotation.y=time*.314;
   const sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),fx=sy,fz=cy,rx=-cy,rz=sy;
   if(state!=='play')camPose(dt||.016);
@@ -2898,7 +2998,7 @@ function render(dt,time,rdt){
   const gl=[1,1.9,2.1][P.w],pist=P.w===0;{const sw=P.melee>0&&!P.thr;pl.gun.userData.gMach.visible=sw;pl.gun.userData.gPistol.visible=pist&&!sw;pl.gun.userData.gLong.visible=!pist&&!sw}pl.gun.scale.set(1,1,pist?1:gl);
   pl.mf.position.copy(_a).addScaledVector(aimDir,pist?.3:.62*gl+.1);pl.mf.quaternion.copy(cam.quaternion);pl.mf.rotateZ(P.fr||0);pl.mf.scale.setScalar(P.fs||1);pl.mf.material.opacity*=Math.exp(-40*dt);
   const las=!P.carry&&P.aimK>.5&&P.rel<=0;pl.laser.visible=pl.dot.visible=las;
-  if(las){_b.copy(_a).addScaledVector(aimDir,.5*gl);camT.set(AIM.tx,AIM.ty,AIM.tz);pl.laser.position.copy(_b);pl.laser.lookAt(camT);pl.laser.scale.z=_b.distanceTo(camT);pl.dot.position.copy(camT)}
+  if(las){_b.copy(_a).addScaledVector(aimDir,.5*gl);camT.set(AIM.tx,AIM.ty-up(AIM.tx,AIM.tz),AIM.tz);pl.laser.position.copy(_b);pl.laser.lookAt(camT);pl.laser.scale.z=_b.distanceTo(camT);pl.dot.position.copy(camT)}
   {const tb=Math.sin(time*(spd>4?11:6.5)),ts=spd>4?.55:spd>.3?.2:.035,sag=spd>4&&pl.rdy<.5?1.6:0;   // the torch is in a hand: it lags behind the turn, bobs with each step, and dips when you sprint
     v3.set(P.x+fx*12+rx*tb*ts*.7,1.45+Math.tan(P.pitch)*12-Math.abs(tb)*ts*.5-sag,P.z+fz*12+rz*tb*ts*.7);if(dt>0&&torch.target.position.lengthSq()>0)torch.target.position.lerp(v3,Math.min(1,dt*9));else torch.target.position.copy(v3);
     torch.position.set(M.x+fx*.75,M.y+.04,M.z+fz*.75);torch.intensity=P.car&&P.hid?0:130;
@@ -3091,8 +3191,8 @@ const J=u=>fetch(u).then(r=>r.json());
 function boot(data){
   saved=data&&data.g||null;
   try{const b=JSON.parse(localStorage.getItem('malagaz2')||'{}');if(b.d)$('stats').textContent=`Best: night ${b.d} · ${b.k} kills · ${b.r||0} rescued`}catch(e){}
-  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr])=>{TREE=tj;PROPS=pr;
-    W=m;initWorld();if(po)portData(po);if(tr)transportData(tr);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildPort();buildBus();buildScooters();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
+  Promise.all([J('world.json'),J('models/mocap.json'),J('models/cars.json'),loadPeople(),J('models/tree.json').catch(()=>null),J('models/props.json').catch(()=>null),J('port.json').catch(()=>null),J('transport.json').catch(()=>null),fetch('height.bin').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)]).then(async([m,mo,cj,ppl,tj,pr,po,tr,hb])=>{if(hb)heightData(hb);TREE=tj;PROPS=pr;
+    W=m;initWorld();if(po)portData(po);if(tr)transportData(tr);buildTextures();buildMaterials();loadCars(cj);buildProtos();buildStatic();buildTunnel();buildPort();buildBus();buildScooters();buildFx();buildLoose();buildLM();setupLandmarks();buildMini();buildCharacters(mo,ppl);
     const n=startNode();P.x=NX[n];P.z=NZ[n];await updateTiles();
     // every shader is built before the first picture: compiled in the background, then one hidden frame with all passes on, so nothing is left to compile during play
     await SKYP;applyLevel(QMAX);try{if(POST)renderer.setRenderTarget(composer.renderTarget1);const pc=renderer.compileAsync(scene,cam);renderer.setRenderTarget(null);await pc}catch(e){renderer.setRenderTarget(null);console.error(e)}
@@ -3105,4 +3205,4 @@ const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({g:state==='play'||state==='pause'?{hp:P.hp,ammo:P.ammo,unl:P.unl,w:P.w,mags:P.mags,x:P.x,z:P.z,yaw:P.yaw,kills,day,t:tday,rescued}:null}));
 if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data||{});
 // handles for debugging from the console
-Object.assign(window,{MZ:{notice,SCOOTS,getOn,getOff,fallOff,resetScoots,propScoot,setScoot,get SCR(){return SCR},get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
+Object.assign(window,{MZ:{notice,H,HK,HG,up,SCOOTS,getOn,getOff,fallOff,resetScoots,propScoot,setScoot,get SCR(){return SCR},get TR(){return TR},BUSES,FLEE,get BUST(){return BUST},get BUSG(){return BUSG},addBus,dropBus,abandon,spawnBus,pathAt,onRoute,nearStop,breakPane,busDoor,updBuses,exitCar,spawnPerson,get PORT(){return PORT},PERG,qd,qs,onWalk,get W(){return W},roadSegs:()=>roadSegs,props_:()=>props,sfx,from,snd,SND,TAKES,LOOP,VO,AMB,loadSounds,get AC(){return AC},get master(){return master},HD,gates,updHorde,hear,LOOSE,FLY,KIND,take,takeFixed,putDown,throwIt,throwBottle,mkLoose,settle,launch,rmLoose,explode,inBuilding,jump,crouch,lowCover,floorAt,addProp,lampOff,fire,castShot,mkHit,copAI,angryAI,fightAI,startAt,callPolice,provoke,unstick,useDone,freeHost,tileOf,get CARSL(){return CARS},get ao(){return ao},get flowA(){return flowA},get scene(){return scene},tp(s){for(let n=0;n<NX.length;n++)if(nodeName[n]>=0&&W.names[nodeName[n]].includes(s)){P.x=NX[n];P.z=NZ[n];return W.names[nodeName[n]]}return null},get TUN(){return TUN},get ADJ(){return ADJ},tunnelAt,onHill,grade,dests,get CARS(){return CARS},drive,useKey,shove,scanUse,USE,evt,react,get evts(){return evts},get P(){return P},get zombies(){return zombies},get people(){return people},get tiles(){return tiles},get state(){return state},step,nearestNode,NX,NZ,get nodeW(){return nodeW},startWave,get wave(){return wave},scare,collide,updateTiles,props,damageProp,input,melee,rigs,get kills(){return kills},renderer,scene,sun,cam,THREE,LM,AIM,U,bench,applyLevel,QL,GPU,fin,FIN,skyMat,bakeEnv,get quality(){return QN},get Q(){return Q}}});
